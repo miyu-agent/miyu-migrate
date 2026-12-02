@@ -1,5 +1,5 @@
 //! 人格迁进真核心（进程里起，照 miyu-im 测试的起法）：旧 Miyu 新建成 Miyu、提示词和示范对话照旧版的，`data/prompts/` 的
-//! 一个新建一个，`dev` 映射到软件工程师；再跑一次什么都不建，映射照旧。
+//! 一个新建一个，`dev` 映射成无人格；再跑一次什么都不建，映射照旧。
 
 #![allow(clippy::unwrap_used, reason = "测试：读坏了就该停")]
 
@@ -78,7 +78,8 @@ fn personas_land_in_the_core_once() {
     let by_old = |old: &str| rows.iter().find(|row| row["old"] == old).unwrap().clone();
     let miyu = by_old("default");
     assert_eq!(miyu["how"], "created", "{rows:?}");
-    assert_eq!(by_old("dev")["new"], "software-engineer");
+    assert_eq!(by_old("dev")["how"], "no_persona", "{rows:?}");
+    assert!(by_old("dev").get("new").is_none(), "{rows:?}");
     let cat = rows
         .iter()
         .find(|row| row["name"] == "小猫")

@@ -1,5 +1,5 @@
 //! 人格：scope 照旧版规整；示范对话照旧版拆；读旧根（改过的、停用的、没写的提示词，头像，只报不迁的）；建、映射（同名的不建、
-//! `dev` 映射到软件工程师、核心拒了不挡别的、头像先放 blob 再写）。
+//! `dev` 映射成无人格、核心拒了不挡别的、头像先放 blob 再写）。
 
 use std::fs;
 use std::path::Path;
@@ -210,10 +210,9 @@ fn old(scope: &str, name: &str, kind: Kind) -> Old {
 }
 
 #[test]
-fn same_names_are_mapped_dev_goes_to_the_engineer_and_the_rest_are_created() {
+fn same_names_are_mapped_dev_has_no_persona_and_the_rest_are_created() {
     let mut core = Fake {
         listed: json!({"personas": [
-            {"persona": "software-engineer", "name": "软件工程师"},
             {"persona": "persona-1", "name": "Miyu"},
         ]}),
         refuse: "坏的",
@@ -237,7 +236,7 @@ fn same_names_are_mapped_dev_goes_to_the_engineer_and_the_rest_are_created() {
         rows,
         vec![
             ("default", Some("persona-1"), How::Existing),
-            ("dev", Some("software-engineer"), How::Engineer),
+            ("dev", None, How::NoPersona),
             ("persona-x", Some("persona-2"), How::Created),
             ("bad-md", None, How::Missing),
         ]
@@ -268,17 +267,26 @@ fn same_names_are_mapped_dev_goes_to_the_engineer_and_the_rest_are_created() {
     );
 }
 
+/// `dev` 不建人格、不找同名的：新版有叫 dev 的人格也照样是无人格，会话、记忆落在无人格。
 #[test]
-fn without_the_engineer_dev_is_left_unmapped() {
+fn dev_is_mapped_to_no_persona_and_nothing_is_created() {
     let mut core = Fake {
-        listed: json!({"personas": []}),
+        listed: json!({"personas": [{"persona": "persona-1", "name": "dev"}]}),
         refuse: "",
         calls: Vec::new(),
     };
     let mapped = apply(&mut core, &[old("dev", "dev", Kind::Dev)], Language::Zh).unwrap();
     assert_eq!(
         (mapped[0].new.as_deref(), mapped[0].how),
-        (None, How::Missing)
+        (None, How::NoPersona)
     );
+    assert_eq!(mapped[0].target(), Some(Target::NoPersona));
+    assert_eq!(mapped[0].note, None);
     assert_eq!(core.calls.len(), 1, "只列了一次");
+    let row = serde_json::to_value(&mapped[0]).unwrap();
+    assert_eq!(
+        row,
+        json!({"old": "dev", "name": "dev", "how": "no_persona"}),
+        "给 agent 的那份不写新编号"
+    );
 }

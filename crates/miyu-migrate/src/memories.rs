@@ -1,5 +1,5 @@
 //! 记忆（细则第三节、记忆类别对照）：每个旧人格的 `memory.db` 里的知识点 `facts` 判成新版的一条，经 `memory.import` 导进映射到
-//! 的那个新人格（一批不超过 500 条），再 `memory.dream` 合掉和新版已经记下的重复。`origin` 是 `miyu-legacy:<旧人格>:facts:<id>`：
+//! 的那个新人格（映射成无人格的进无人格那一间，一批不超过 500 条），再 `memory.dream` 合掉和新版已经记下的重复。`origin` 是 `miyu-legacy:<旧人格>:facts:<id>`：
 //! 重跑照它跳过，删掉的也不再导回来。
 //!
 //! 不导的：`self`、不是 `active` 的、超过 120 字的（不拆、不调模型：给 agent 读的那份报告里写在压缩包的哪个库哪一行，以后改短了再
@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 
 use crate::core::{Core, Said};
 use crate::layout::Layout;
-use crate::personas::Mapped;
+use crate::personas::{Mapped, NO_PERSONA, Target};
 use crate::report::{Item, Pending, Skip, Status};
 use crate::words::Language;
 use crate::words::memories::Memories;
@@ -92,17 +92,21 @@ pub fn migrate(
         if facts.is_empty() {
             continue;
         }
-        let Some(persona) = mapped
+        let Some(target) = mapped
             .iter()
             .find(|row| row.old == *scope)
-            .and_then(|row| row.new.clone())
+            .and_then(Mapped::target)
         else {
             notes.push((words.unmapped)(scope, facts.len()));
             item.skipped
                 .extend(facts.iter().map(|fact| skip(&fact.origin, "unmapped")));
             continue;
         };
-        let outcome = one(core, &persona, &facts, (pause, words))?;
+        let persona = match target {
+            Target::Persona(id) => id,
+            Target::NoPersona => NO_PERSONA,
+        };
+        let outcome = one(core, persona, &facts, (pause, words))?;
         for fact in &facts {
             if let Judged::Skip(why, kind) = &fact.judged {
                 item.skipped.push(skip(&fact.origin, why));
@@ -120,7 +124,7 @@ pub fn migrate(
         item.migrated += outcome.imported;
         item.skipped
             .extend(outcome.refused.iter().map(|origin| skip(origin, "refused")));
-        notes.push(outcome.note(scope, &persona, &facts, words));
+        notes.push(outcome.note(scope, target, &facts, words));
         if outcome.stopped {
             item.status = Status::Partial;
         }
@@ -154,7 +158,7 @@ struct Outcome {
 
 impl Outcome {
     /// 给人看的一句（只有条数）。
-    fn note(&self, scope: &str, persona: &str, facts: &[Fact], words: &Memories) -> String {
+    fn note(&self, scope: &str, target: Target, facts: &[Fact], words: &Memories) -> String {
         let mut guessed: std::collections::BTreeMap<String, u64> =
             std::collections::BTreeMap::new();
         let mut by_name = 0;
@@ -170,6 +174,10 @@ impl Outcome {
                 Judged::Import { .. } => {}
             }
         }
+        let persona = match target {
+            Target::Persona(id) => Some(id),
+            Target::NoPersona => None,
+        };
         let mut note = (words.imported)(scope, persona, self.imported, self.duplicate);
         if !skipped.is_empty() {
             note.push_str(&(words.not_imported)(&format!("{skipped:?}")));

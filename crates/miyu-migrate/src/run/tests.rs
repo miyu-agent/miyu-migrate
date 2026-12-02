@@ -5,13 +5,13 @@ use serde_json::{Value, json};
 
 use super::*;
 
-/// 假核心：只有出厂的软件工程师，新建的都叫 `persona-1`。
+/// 假核心：一个人格都没有，新建的都叫 `persona-1`。
 struct Fake;
 
 impl Core for Fake {
     fn call(&mut self, method: &str, _params: Value) -> Result<Value, Said> {
         match method {
-            "persona.list" => Ok(json!({"personas": [{"persona": "software-engineer"}]})),
+            "persona.list" => Ok(json!({"personas": []})),
             "persona.set" => Ok(json!({"persona": "persona-1"})),
             other => panic!("没想到会调 {other}"),
         }
@@ -138,7 +138,7 @@ fn a_run_leaves_the_archive_its_list_and_two_reports() {
         agent["personas"],
         json!([
             {"old": "default", "name": "Miyu", "new": "persona-1", "how": "created"},
-            {"old": "dev", "name": "dev", "new": "software-engineer", "how": "engineer"},
+            {"old": "dev", "name": "dev", "how": "no_persona"},
         ])
     );
     assert_eq!(agent["items"][1]["what"], "personas");

@@ -159,7 +159,7 @@ impl Report {
                 let how = match row.how {
                     crate::personas::How::Created => words.how[0],
                     crate::personas::How::Existing => words.how[1],
-                    crate::personas::How::Engineer => words.how[2],
+                    crate::personas::How::NoPersona => words.how[2],
                     crate::personas::How::Missing => words.how[3],
                 };
                 out.push_str(&format!(

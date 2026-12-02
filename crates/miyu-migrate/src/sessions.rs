@@ -25,7 +25,7 @@ use miyu_client::places::DataRoot;
 
 use crate::core::{Core, Said};
 use crate::layout::Layout;
-use crate::personas::Mapped;
+use crate::personas::{Mapped, Target};
 use crate::report::{Item, Skip, Status};
 use crate::words::Language;
 use crate::words::sessions::Sessions;
@@ -122,9 +122,9 @@ pub fn migrate(
         (&sessions, &bindings),
         &mut item.skipped,
     );
-    let personas: HashMap<&str, Option<&str>> = mapped
+    let personas: HashMap<&str, Option<Target>> = mapped
         .iter()
-        .map(|row| (row.old.as_str(), row.new.as_deref()))
+        .map(|row| (row.old.as_str(), row.target()))
         .collect();
     let mut snapshots: HashMap<Option<String>, Snapshot> = HashMap::new();
     let mut counted = Counted::default();
@@ -135,10 +135,15 @@ pub fn migrate(
         } else {
             job.session.persona.as_str()
         };
-        let persona = personas.get(scope).copied().flatten().map(str::to_string);
-        if persona.is_none() {
+        // 没映射上的照样导成无人格，另外数出来。
+        let target = personas.get(scope).copied().flatten();
+        if target.is_none() {
             unmapped += 1;
         }
+        let persona = match target {
+            Some(Target::Persona(id)) => Some(id.to_string()),
+            Some(Target::NoPersona) | None => None,
+        };
         let snapshot = match snapshots.get(&persona) {
             Some(snapshot) => snapshot.clone(),
             None => {

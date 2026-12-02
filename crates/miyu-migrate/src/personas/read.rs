@@ -5,7 +5,7 @@
 //! - `data/prompts/<名字>.json`：网页的附带，`avatar_path` 指头像：`persona-avatars/…` 在资源目录下，绝对路径是旧机器上的
 //!   （在旧根里的换到副本里，不在的够不着），别的相对配置目录；
 //! - `personas/<scope>/persona.toml`：子系统、插件白名单，新版没有对应，只报；
-//! - `config/dev-prompt.md`：开发模式的提示词，空的、等于那句旧默认的当没写；不盖出厂的软件工程师，只报。
+//! - `config/dev-prompt.md`：开发模式的提示词，空的、等于那句旧默认的当没写；新版没有对应（开发模式映射成无人格），只报。
 
 use std::fs;
 use std::io;

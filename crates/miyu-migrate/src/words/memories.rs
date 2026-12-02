@@ -16,8 +16,8 @@ pub struct Memories {
     pub none: &'static str,
     /// 没找到主人的号。
     pub no_owner: &'static str,
-    /// 一个人格导完：旧人格、新人格、导进几条、以前导过几条。
-    pub imported: fn(&str, &str, u64, u64) -> String,
+    /// 一个人格导完：旧人格、新人格（无人格的是 `None`）、导进几条、以前导过几条。
+    pub imported: fn(&str, Option<&str>, u64, u64) -> String,
     /// 接着：没导的（照原因数的）。
     pub not_imported: fn(&str) -> String,
     /// 接着：没写是谁、照推荐导的。
@@ -44,7 +44,8 @@ static ZH: Memories = Memories {
     none: "旧根里没有记忆库。",
     no_owner: "没找到主人的号（新版 `[external.bindings]`、旧版 `platforms.qq.admin_users` 都没有）：说的是谁的一律当别人。",
     imported: |scope, persona, imported, before| {
-        format!("`{scope}` → `{persona}`：导进 {imported} 条，以前导过 {before} 条")
+        let to = persona.map_or_else(|| "无人格".to_string(), |persona| format!("`{persona}`"));
+        format!("`{scope}` → {to}：导进 {imported} 条，以前导过 {before} 条")
     },
     not_imported: |counts| format!("，没导 {counts}"),
     guessed: |counts| format!("；没写是谁、照推荐导的（建议→导成）{counts}"),
@@ -70,7 +71,11 @@ static EN: Memories = Memories {
     none: "No memory database in the old root.",
     no_owner: "The owner's number was not found (neither the new `[external.bindings]` nor the old `platforms.qq.admin_users`), so every fact about someone is treated as about another person.",
     imported: |scope, persona, imported, before| {
-        format!("`{scope}` → `{persona}`: {imported} imported, {before} imported before")
+        let to = persona.map_or_else(
+            || "no persona".to_string(),
+            |persona| format!("`{persona}`"),
+        );
+        format!("`{scope}` → {to}: {imported} imported, {before} imported before")
     },
     not_imported: |counts| format!(", not imported {counts}"),
     guessed: |counts| {

@@ -18,8 +18,6 @@ pub struct Personas {
     pub system_prompt: &'static str,
     /// 头像不在了。
     pub avatar: &'static str,
-    /// 出厂的软件工程师被卸了：它的编号。
-    pub no_engineer: fn(&str) -> String,
     /// `persona.set` 没交回编号。
     pub no_id: &'static str,
     /// 头像没传上：核心的原话。
@@ -31,10 +29,9 @@ static ZH: Personas = Personas {
     archive_unpacked: |n| format!("{n} 样不是普通文件、目录、链接，没打进去。"),
     format: "<名字>.md 是人设；hints/<scope>.md 角色扮演提示、dialogs/<scope>.md 示范对话（行首 user:/assistant:），空文件是停用；<名字>.json 的 avatar_path 是头像",
     settings: "TOML：[subsystems] memory/persona_reminder/voice/emotion，[plugins] enabled/scripts/skills/mcp 白名单；新版没有对应",
-    dev_prompt: "开发模式的提示词（Markdown）；新版的软件工程师是出厂的，不改",
+    dev_prompt: "开发模式的提示词（Markdown）；新版没有对应，开发模式的会话和记忆导成无人格",
     system_prompt: "旧版没选人格时的自定义系统提示词（Markdown）；新版没有对应",
     avatar: "网页附带的 avatar_path 指的头像在旧根以外或者不在了",
-    no_engineer: |engineer| format!("新版没有 {engineer}（出厂的包被卸了）"),
     no_id: "persona.set 没交回编号",
     avatar_failed: |said| format!("头像没传上：{said}"),
 };
@@ -46,12 +43,9 @@ static EN: Personas = Personas {
     },
     format: "<name>.md is the persona; hints/<scope>.md roleplay hints, dialogs/<scope>.md example dialogs (lines start with user:/assistant:), an empty file means turned off; avatar_path in <name>.json is the avatar",
     settings: "TOML: [subsystems] memory/persona_reminder/voice/emotion, [plugins] enabled/scripts/skills/mcp allow lists; nothing matches in the new version",
-    dev_prompt: "the developer mode prompt (Markdown); the new software engineer is built in and not changed",
+    dev_prompt: "the developer mode prompt (Markdown); nothing matches in the new version, and developer mode sessions and memories are imported with no persona",
     system_prompt: "the custom system prompt the old version used with no persona selected (Markdown); nothing matches in the new version",
     avatar: "the avatar that avatar_path from the web page points to is outside the old root or gone",
-    no_engineer: |engineer| {
-        format!("the new version has no {engineer} (its built-in package was uninstalled)")
-    },
     no_id: "persona.set returned no id",
     avatar_failed: |said| format!("avatar upload failed: {said}"),
 };

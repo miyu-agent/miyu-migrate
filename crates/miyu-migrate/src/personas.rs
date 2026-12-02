@@ -2,7 +2,7 @@
 //!
 //! - 旧 `default`（旧版的 Miyu，提示词编进二进制、从不落盘）新建成名字叫 Miyu 的人格，提示词取迁移包带的旧版原文
 //!   （`legacy/`，旧版仓库 `5df19e2f` 的 `src/prompts/`），人改过的（`hints/default.md`、`dialogs/default.md`）盖在上面；
-//! - 旧 `dev` 映射到出厂的 `software-engineer`，不改它；
+//! - 旧 `dev`（开发模式）映射成无人格：不建人格，它的会话导成不带人格的，记忆导进无人格那一间（[`NO_PERSONA`]）；
 //! - `data/prompts/<名字>.md`（`system-prompt.md` 除外）每一个新建一个；
 //! - 新版已经有同名人格的不建、映射到它、不改它：重跑也就是这样，不重复建。
 
@@ -19,8 +19,8 @@ use crate::words::personas::Personas;
 pub use dialogs::parse as parse_dialogs;
 pub use read::{Extra, Found, read, scope_name};
 
-/// 出厂的软件工程师：旧 `dev` 映射到它。
-pub const ENGINEER: &str = "software-engineer";
+/// 核心里无人格那一间记忆的编号（核心 `miyu_store::recall::NO_PERSONA`）：`memory.*` 的 `persona` 写它指无人格那一间。
+pub const NO_PERSONA: &str = "_none";
 
 /// 旧版 Miyu 的人设、角色扮演提示、示范对话（旧版仓库 `src/prompts/` 原样）。
 pub const LEGACY_PERSONA: &str = include_str!("../legacy/miyu.md");
@@ -53,7 +53,7 @@ pub struct Old {
 pub enum Kind {
     /// 旧版的 Miyu（`default`）。
     Miyu,
-    /// 开发模式（`dev`）：映射到出厂的软件工程师。
+    /// 开发模式（`dev`）：映射成无人格。
     Dev,
     /// `data/prompts/<名字>.md`。
     Prompt,
@@ -66,7 +66,7 @@ pub struct Mapped {
     pub old: String,
     /// 名字。
     pub name: String,
-    /// 新编号；没映射上的是空的。
+    /// 新编号；无人格的、没映射上的是空的。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub new: Option<String>,
     /// 怎么来的。
@@ -84,10 +84,31 @@ pub enum How {
     Created,
     /// 新版已经有同名的。
     Existing,
-    /// 出厂的软件工程师。
-    Engineer,
-    /// 没映射上（出厂的被卸了、建的时候核心拒了）。
+    /// 无人格（旧 `dev`）：会话不带人格，记忆进无人格那一间。
+    NoPersona,
+    /// 没映射上（建的时候核心拒了）。
     Missing,
+}
+
+/// 会话、记忆落在哪。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Target<'a> {
+    /// 这个新人格。
+    Persona(&'a str),
+    /// 无人格。
+    NoPersona,
+}
+
+impl Mapped {
+    /// 这个旧人格的会话、记忆落在哪；没映射上的是 `None`。
+    #[must_use]
+    pub fn target(&self) -> Option<Target<'_>> {
+        match (self.how, self.new.as_deref()) {
+            (How::NoPersona, _) => Some(Target::NoPersona),
+            (_, Some(id)) => Some(Target::Persona(id)),
+            (_, None) => None,
+        }
+    }
 }
 
 /// 照 `olds` 建、映射，交回映射表（顺序同 `olds`）。一个建不成的不挡别的，写进那一行的 `note`。
@@ -132,11 +153,7 @@ fn one(
         note,
     };
     if old.kind == Kind::Dev {
-        return if existing.iter().any(|(id, _)| id == ENGINEER) {
-            row(Some(ENGINEER.to_string()), How::Engineer, None)
-        } else {
-            row(None, How::Missing, Some((words.no_engineer)(ENGINEER)))
-        };
+        return row(None, How::NoPersona, None);
     }
     if let Some((id, _)) = existing
         .iter()

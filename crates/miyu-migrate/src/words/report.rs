@@ -16,7 +16,7 @@ pub struct Report {
     pub archive_intro: fn(&str) -> String,
     /// 人格一节的标题和表头。
     pub personas: &'static str,
-    /// 人格怎么来的：新建、同名已有、出厂的软件工程师、没映射上。
+    /// 人格怎么来的：新建、同名已有、无人格、没映射上。
     pub how: [&'static str; 4],
     /// 人格那一格后面接的备注。
     pub how_note: fn(&str) -> String,
@@ -61,7 +61,7 @@ static ZH: Report = Report {
         )
     },
     personas: "## 人格\n\n| 旧版 | 名字 | 新版 | 怎么来的 |\n|---|---|---|---|\n",
-    how: ["新建", "已经有同名的", "出厂的软件工程师", "没映射上"],
+    how: ["新建", "已经有同名的", "无人格", "没映射上"],
     how_note: |note| format!("（{note}）"),
     items: "## 每一类\n\n",
     item: |what, status, n| format!("### {what}\n\n{status}，{n} 条"),
@@ -108,7 +108,7 @@ static EN: Report = Report {
     how: [
         "created",
         "a persona with this name already existed",
-        "built-in software engineer",
+        "no persona",
         "not mapped",
     ],
     how_note: |note| format!(" ({note})"),

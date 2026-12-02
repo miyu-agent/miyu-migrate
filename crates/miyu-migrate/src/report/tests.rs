@@ -20,13 +20,22 @@ fn sample() -> Report {
             admin: Some("a".to_string()),
             rolled_back: false,
         },
-        personas: vec![crate::personas::Mapped {
-            old: "default".to_string(),
-            name: "Miyu".to_string(),
-            new: Some("persona-1".to_string()),
-            how: crate::personas::How::Existing,
-            note: None,
-        }],
+        personas: vec![
+            crate::personas::Mapped {
+                old: "default".to_string(),
+                name: "Miyu".to_string(),
+                new: Some("persona-1".to_string()),
+                how: crate::personas::How::Existing,
+                note: None,
+            },
+            crate::personas::Mapped {
+                old: "dev".to_string(),
+                name: "dev".to_string(),
+                new: None,
+                how: crate::personas::How::NoPersona,
+                note: None,
+            },
+        ],
         items: vec![
             Item {
                 what: "sessions".to_string(),
@@ -79,6 +88,7 @@ fn the_agent_report_reads_back_the_same() {
     assert_eq!(serde_json::from_str::<Report>(&text).unwrap(), report);
     let value: serde_json::Value = serde_json::from_str(&text).unwrap();
     assert_eq!(value["items"][0]["status"], "partial");
+    assert_eq!(value["personas"][1]["how"], "no_persona");
     assert!(value["items"][1].get("skipped").is_none(), "空的不写");
 }
 
@@ -97,6 +107,7 @@ fn the_human_report_lists_only_what_was_left_behind() {
         human.contains("| `default` | Miyu | `persona-1` | 已经有同名的 |"),
         "{human}"
     );
+    assert!(human.contains("| `dev` | dev | — | 无人格 |"), "{human}");
     let table = &human[human.find("## 没迁的").expect("有没迁的那一节")..];
     assert!(
         table.contains("| sessions | `home/a/conversation.db` |"),
@@ -133,6 +144,10 @@ fn the_report_reads_in_english_when_asked() {
         human.contains(
             "| `default` | Miyu | `persona-1` | a persona with this name already existed |"
         ),
+        "{human}"
+    );
+    assert!(
+        human.contains("| `dev` | dev | — | no persona |"),
         "{human}"
     );
     assert!(human.contains("## Not migrated"), "{human}");

@@ -320,7 +320,7 @@ fn persona_items(
         },
         source: "data/prompts".to_string(),
         format: words.format.to_string(),
-        migrated: mapped.iter().filter(|row| row.new.is_some()).count() as u64,
+        migrated: mapped.iter().filter(|row| row.target().is_some()).count() as u64,
         skipped,
         target: Some("persona.set".to_string()),
         note: None,
