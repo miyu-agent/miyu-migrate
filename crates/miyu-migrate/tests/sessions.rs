@@ -1,5 +1,5 @@
 //! 会话迁进真核心（进程里起）：旧会话库里本机的会话导成存档，`session.list` 里是 `archived`，`view.page` 读得回字、工具、
-//! 附件；一次性的、成员的、绑了场所的、子代理的不导、报告里数出来；再跑一遍全是 `present`，什么都不多。
+//! 附件；一次性的、成员的、绑了场所的、子代理的不导、报告里数出来；再跑一遍全是 `present`，什么都不多。旧 `dev` 的会话导成无人格的。
 
 #![allow(clippy::unwrap_used, reason = "测试：读坏了就该停")]
 
@@ -348,6 +348,50 @@ fn local_sessions_become_archives_once() {
 }
 
 /// 核心建日志目录、blob 目录只认数据根里面的：状态目录在数据根外面的（人自己指了别处）照样导得进。
+/// 旧 `dev`（开发模式）的会话导成不带人格的，不算没映射上；旧 `default` 的照样带新建的 Miyu。
+#[test]
+fn dev_sessions_come_in_with_no_persona() {
+    let fresh = fresh();
+    let old = old_root();
+    Connection::open(old.path().join("home/owner/conversation.db"))
+        .unwrap()
+        .execute(
+            "UPDATE sessions SET persona = 'dev' WHERE session_id = 'sess_local'",
+            [],
+        )
+        .unwrap();
+    let mut core = connect(&fresh.root);
+    let done =
+        agent(&run::run(&plan(&fresh, old.path(), "2026-11-04T08:00:00Z"), &mut core).unwrap());
+    let item = sessions_item(&done);
+    assert_eq!(item["migrated"], 4, "{item}");
+    let note = item["note"].as_str().unwrap();
+    assert!(!note.contains("没映射上"), "{note}");
+    let created = ids::parse("2026-09-25T07:00:00.123456+00:00")
+        .unwrap()
+        .as_millisecond() as u64;
+    let id = ids::session_id(created, "home/owner/conversation.db", "sess_local");
+    let listed = core.call("session.list", json!({})).unwrap();
+    let entry = listed["sessions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|one| one["session"] == id.as_str())
+        .unwrap_or_else(|| panic!("{listed}"))
+        .clone();
+    assert!(entry.get("persona").is_none(), "无人格：{entry}");
+    // 兜底的被挤出的那个归旧 `default`，带着新建的 Miyu：列表里带人格的照样写出来。
+    let miyu = done["personas"][0]["new"].as_str().unwrap();
+    assert!(
+        listed["sessions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|one| one["persona"] == miyu),
+        "{listed}"
+    );
+}
+
 #[test]
 fn a_state_folder_outside_the_data_root_still_imports() {
     let fresh = fresh();

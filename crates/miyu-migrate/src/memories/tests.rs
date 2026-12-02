@@ -171,7 +171,8 @@ fn the_database_maps_principals_through_episodes() {
     );
 }
 
-/// 假核心：`memory.import` 照交来的几条都算导进；`memory.dream` 前 `busy` 次回忙着；`config.get` 照 `config` 答。
+/// 假核心：`memory.import` 照交来的几条都算导进；`memory.dream` 前 `busy` 次回忙着；`config.get` 照 `config` 答；
+/// `persona.list` 一个人格都没有（新版不再出厂软件工程师）。
 struct Fake {
     busy: u32,
     refuse: Option<&'static str>,
@@ -188,6 +189,7 @@ impl Core for Fake {
         };
         match method {
             "config.get" => Ok(self.config.clone()),
+            "persona.list" => Ok(json!({"personas": []})),
             "memory.import" => match self.refuse {
                 Some(code) => Err(said(code)),
                 None => {
@@ -212,11 +214,16 @@ fn count_sleep(_: Duration) {
 
 /// 家目录布局的旧根，`default` 人格的库里 `n` 条短的、一条超长的、一条 `self`。
 fn old_root(n: usize) -> (tempfile::TempDir, Layout) {
+    old_root_of("default", n)
+}
+
+/// 同 [`old_root`]，库在旧人格 `scope` 下。
+fn old_root_of(scope: &str, n: usize) -> (tempfile::TempDir, Layout) {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join(".home-layout-v1"), "owner\n").unwrap();
     std::fs::create_dir_all(dir.path().join("home/owner")).unwrap();
     std::fs::write(dir.path().join("home/owner/conversation.db"), "").unwrap();
-    let memory = dir.path().join("personas/default/memory");
+    let memory = dir.path().join("personas").join(scope).join("memory");
     std::fs::create_dir_all(&memory).unwrap();
     let conn = Connection::open(memory.join("memory.db")).unwrap();
     conn.execute_batch(
@@ -286,6 +293,50 @@ fn big_personas_go_in_batches_and_a_busy_dream_is_waited_for() {
     let note = item.note.unwrap();
     assert!(note.contains("整理了：交进 3、作废 1、改了 0"), "{note}");
     assert!(!note.contains("没找到主人的号"), "{note}");
+}
+
+/// 旧 `dev`（开发模式）映射成无人格：新版没有软件工程师，它的记忆照样导进去，进的是无人格那一间（`_none`），整理的也是那一间。
+#[test]
+fn dev_memories_land_in_the_no_persona_room() {
+    let (_dir, layout) = old_root_of("dev", 2);
+    let mut core = Fake {
+        busy: 0,
+        refuse: None,
+        config: json!({}),
+        calls: Vec::new(),
+    };
+    let dev = crate::personas::Old {
+        scope: "dev".to_string(),
+        name: "dev".to_string(),
+        kind: crate::personas::Kind::Dev,
+        persona: None,
+        reminders: None,
+        examples: Vec::new(),
+        avatar: None,
+    };
+    let mapped = crate::personas::apply(&mut core, &[dev], Language::Zh).unwrap();
+    let (item, _) = migrate(&mut core, &layout, &mapped, count_sleep, Language::Zh).unwrap();
+    let rooms: Vec<(&str, &Value)> = core
+        .calls
+        .iter()
+        .filter(|(method, _)| method.starts_with("memory."))
+        .map(|(method, params)| (method.as_str(), &params["persona"]))
+        .collect();
+    assert_eq!(
+        rooms,
+        vec![
+            ("memory.import", &json!("_none")),
+            ("memory.dream", &json!("_none")),
+        ]
+    );
+    assert_eq!(item.migrated, 2);
+    assert!(
+        item.skipped.iter().all(|skip| skip.why != "unmapped"),
+        "{:?}",
+        item.skipped
+    );
+    let note = item.note.unwrap();
+    assert!(note.contains("`dev` → 无人格：导进 2 条"), "{note}");
 }
 
 #[test]
