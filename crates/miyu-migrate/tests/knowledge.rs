@@ -1,4 +1,5 @@
-//! 知识库迁进真核心（进程里起）：建了 `legacy` 这个库，拷进去的文档核心认得（`kb.list` 的篇数）；再跑一遍不多。
+//! 知识库迁进真核心（进程里起）：建了 `legacy` 这个库，拷进去的文档核心认得（带 `wait` 的 `kb.list` 补完再数篇数；钉的旧核心
+//! 不认 `wait`、照旧补完再回）；再跑一遍不多。
 
 #![allow(clippy::unwrap_used, reason = "测试：读坏了就该停")]
 
@@ -40,7 +41,7 @@ fn old_root() -> tempfile::TempDir {
 }
 
 fn documents(core: &mut dyn Core) -> Option<u64> {
-    let listed = core.call("kb.list", json!({})).unwrap();
+    let listed = core.call("kb.list", json!({"wait": true})).unwrap();
     listed["bases"]
         .as_array()
         .unwrap()

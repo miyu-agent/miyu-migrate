@@ -133,18 +133,9 @@ pub fn migrate(
             other += 1;
         }
     }
-    let documents = core
-        .call("kb.list", json!({}))?
-        .get("bases")
-        .and_then(|bases| bases.as_array().cloned())
-        .unwrap_or_default()
-        .into_iter()
-        .find(|base| base["id"] == BASE)
-        .and_then(|base| base["documents"].as_u64());
+    // 不再调 `kb.list` 数新版认得几篇：新版（核心 KB-1 起）列库不等补索引，拷完紧跟着列出来是 0；带 `wait` 又会一声不响地等
+    // 补完（上万篇要几分钟）。拷了几篇 `copied` 那一句已经说了。
     let mut notes = vec![(words.copied)(item.migrated - present, BASE, present)];
-    if let Some(documents) = documents {
-        notes.push((words.documents)(documents));
-    }
     if item.migrated > present {
         notes.push(words.indexing.to_string());
     }

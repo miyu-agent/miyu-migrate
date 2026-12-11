@@ -40,9 +40,7 @@ pub struct Knowledge {
     pub create_failed: fn(&str) -> String,
     /// 拷进去几篇、库编号、以前迁过几篇。
     pub copied: fn(u64, &str, u64) -> String,
-    /// 新版现在认得几篇。
-    pub documents: fn(u64) -> String,
-    /// 第一次用之前要建索引。
+    /// 新版在后台建索引，建好以前搜到的可能不全。
     pub indexing: &'static str,
     /// 不是新版认的类型的几篇。
     pub other: fn(u64) -> String,
@@ -94,8 +92,7 @@ static KNOWLEDGE_ZH: Knowledge = Knowledge {
     copied: |copied, base, present| {
         format!("{copied} 篇拷进了 `root/kb/{base}/`，{present} 篇以前迁过。")
     },
-    documents: |n| format!("新版这个库现在认得 {n} 篇。"),
-    indexing: "第一次列出、搜这个库之前新版会先建索引，篇数多要等一会儿，不是卡住了。",
+    indexing: "新版会在后台给这个库建索引，篇数多要几分钟，建好之前搜这个库的结果可能不全。",
     other: |n| format!("{n} 篇不是新版认的类型（只认 md、txt、pdf、html），照拷了，新版不建索引。"),
     builtin: |n| format!("旧版内置的默认库 {n} 篇不迁。"),
     renamed: |listed| format!("新版里已经有同名不一样的，改了名：{listed}。"),
@@ -128,8 +125,7 @@ static KNOWLEDGE_EN: Knowledge = Knowledge {
             "Copied {copied} document(s) into `root/kb/{base}/`; {present} had been migrated before."
         )
     },
-    documents: |n| format!("The new version now sees {n} document(s) in this knowledge base."),
-    indexing: "The new version builds the index before this knowledge base is first listed or searched. With many documents that takes a while; it is not stuck.",
+    indexing: "The new version builds the index for this knowledge base in the background. With many documents that takes a few minutes, and until it is done, searches in this knowledge base may return incomplete results.",
     other: |n| {
         format!(
             "{n} document(s) are of types the new version does not index (only md, txt, pdf, html); they were copied anyway."

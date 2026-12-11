@@ -57,7 +57,7 @@ fn old_root() -> (tempfile::TempDir, Layout) {
     (dir, layout)
 }
 
-/// 假核心：`kb.create` 照 `exists` 回已有或收下；`kb.list` 答这个库认得几篇。
+/// 假核心：`kb.create` 照 `exists` 回已有或收下；别的方法（拷完不再调 `kb.list` 数篇数）一调就停。
 struct Fake {
     exists: bool,
     calls: Vec<String>,
@@ -75,7 +75,6 @@ impl Core for Fake {
                 assert_eq!(params["kb"], BASE);
                 Ok(json!({}))
             }
-            "kb.list" => Ok(json!({"bases": [{"id": BASE, "documents": 2}]})),
             other => panic!("没想到会调 {other}"),
         }
     }
@@ -109,9 +108,9 @@ fn own_documents_land_in_the_legacy_base() {
         .collect();
     assert_eq!(skipped, vec![("../escape.md", "bad-name")]);
     let note = item.note.unwrap();
-    assert!(note.contains("新版这个库现在认得 2 篇"), "{note}");
+    assert!(!note.contains("认得"), "不再报新版认得几篇：{note}");
     assert!(
-        note.contains("第一次列出、搜这个库之前新版会先建索引"),
+        note.contains("新版会在后台给这个库建索引，篇数多要几分钟，建好之前搜这个库的结果可能不全"),
         "{note}"
     );
     assert!(note.contains("1 篇不是新版认的类型"), "{note}");
