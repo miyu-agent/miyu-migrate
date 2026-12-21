@@ -1503,18 +1503,19 @@ dependencies = [
 
 [[package]]
 name = "miyu-assemble"
-version = "2026.11.0"
-source = "git+https://github.com/miyu-agent/miyu?rev=70e9ab92ec2c78c041f9e12077d0f7d176d59942#70e9ab92ec2c78c041f9e12077d0f7d176d59942"
+version = "2026.12.4"
+source = "git+https://github.com/miyu-agent/miyu?rev=70e4768b482bc9ffc23eda197a61f45d5852dee5#70e4768b482bc9ffc23eda197a61f45d5852dee5"
 dependencies = [
  "miyu-kernel",
 ]
 
 [[package]]
 name = "miyu-basesystem"
-version = "2026.11.0"
-source = "git+https://github.com/miyu-agent/miyu?rev=70e9ab92ec2c78c041f9e12077d0f7d176d59942#70e9ab92ec2c78c041f9e12077d0f7d176d59942"
+version = "2026.12.4"
+source = "git+https://github.com/miyu-agent/miyu?rev=70e4768b482bc9ffc23eda197a61f45d5852dee5#70e4768b482bc9ffc23eda197a61f45d5852dee5"
 dependencies = [
  "base64 0.22.1",
+ "encoding_rs_io",
  "globset",
  "grep-regex",
  "grep-searcher",
@@ -1522,6 +1523,7 @@ dependencies = [
  "memchr",
  "miyu-call",
  "miyu-fs",
+ "miyu-heap",
  "miyu-kernel",
  "miyu-policy",
  "miyu-sandbox",
@@ -1537,8 +1539,8 @@ dependencies = [
 
 [[package]]
 name = "miyu-call"
-version = "2026.11.0"
-source = "git+https://github.com/miyu-agent/miyu?rev=70e9ab92ec2c78c041f9e12077d0f7d176d59942#70e9ab92ec2c78c041f9e12077d0f7d176d59942"
+version = "2026.12.4"
+source = "git+https://github.com/miyu-agent/miyu?rev=70e4768b482bc9ffc23eda197a61f45d5852dee5#70e4768b482bc9ffc23eda197a61f45d5852dee5"
 dependencies = [
  "getrandom 0.4.3",
  "miyu-kernel",
@@ -1554,8 +1556,8 @@ dependencies = [
 
 [[package]]
 name = "miyu-client"
-version = "2026.11.0"
-source = "git+https://github.com/miyu-agent/miyu?rev=70e9ab92ec2c78c041f9e12077d0f7d176d59942#70e9ab92ec2c78c041f9e12077d0f7d176d59942"
+version = "2026.12.4"
+source = "git+https://github.com/miyu-agent/miyu?rev=70e4768b482bc9ffc23eda197a61f45d5852dee5#70e4768b482bc9ffc23eda197a61f45d5852dee5"
 dependencies = [
  "miyu-config",
  "miyu-heap",
@@ -1571,8 +1573,8 @@ dependencies = [
 
 [[package]]
 name = "miyu-config"
-version = "2026.11.0"
-source = "git+https://github.com/miyu-agent/miyu?rev=70e9ab92ec2c78c041f9e12077d0f7d176d59942#70e9ab92ec2c78c041f9e12077d0f7d176d59942"
+version = "2026.12.4"
+source = "git+https://github.com/miyu-agent/miyu?rev=70e4768b482bc9ffc23eda197a61f45d5852dee5#70e4768b482bc9ffc23eda197a61f45d5852dee5"
 dependencies = [
  "serde",
  "serde_json",
@@ -1582,14 +1584,12 @@ dependencies = [
 
 [[package]]
 name = "miyu-core"
-version = "2026.11.0"
-source = "git+https://github.com/miyu-agent/miyu?rev=70e9ab92ec2c78c041f9e12077d0f7d176d59942#70e9ab92ec2c78c041f9e12077d0f7d176d59942"
+version = "2026.12.4"
+source = "git+https://github.com/miyu-agent/miyu?rev=70e4768b482bc9ffc23eda197a61f45d5852dee5#70e4768b482bc9ffc23eda197a61f45d5852dee5"
 dependencies = [
  "miyu-basesystem",
  "miyu-config",
- "miyu-drivers",
  "miyu-endpoint",
- "miyu-goal",
  "miyu-heap",
  "miyu-http",
  "miyu-ipc",
@@ -1599,12 +1599,14 @@ dependencies = [
  "miyu-memory",
  "miyu-models",
  "miyu-net",
+ "miyu-pipe",
  "miyu-policy",
  "miyu-sandbox",
  "miyu-schedule",
  "miyu-session",
  "miyu-store",
  "miyu-tool",
+ "rustix",
  "serde",
  "serde_json",
  "tokio",
@@ -1614,8 +1616,8 @@ dependencies = [
 
 [[package]]
 name = "miyu-drivers"
-version = "2026.11.0"
-source = "git+https://github.com/miyu-agent/miyu?rev=70e9ab92ec2c78c041f9e12077d0f7d176d59942#70e9ab92ec2c78c041f9e12077d0f7d176d59942"
+version = "2026.12.4"
+source = "git+https://github.com/miyu-agent/miyu?rev=70e4768b482bc9ffc23eda197a61f45d5852dee5#70e4768b482bc9ffc23eda197a61f45d5852dee5"
 dependencies = [
  "base64 0.22.1",
  "miyu-kernel",
@@ -1625,8 +1627,8 @@ dependencies = [
 
 [[package]]
 name = "miyu-endpoint"
-version = "2026.11.0"
-source = "git+https://github.com/miyu-agent/miyu?rev=70e9ab92ec2c78c041f9e12077d0f7d176d59942#70e9ab92ec2c78c041f9e12077d0f7d176d59942"
+version = "2026.12.4"
+source = "git+https://github.com/miyu-agent/miyu?rev=70e4768b482bc9ffc23eda197a61f45d5852dee5#70e4768b482bc9ffc23eda197a61f45d5852dee5"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -1646,6 +1648,7 @@ dependencies = [
  "miyu-http",
  "miyu-ipc",
  "miyu-kernel",
+ "miyu-log",
  "miyu-mcp",
  "miyu-models",
  "miyu-policy",
@@ -1669,8 +1672,8 @@ dependencies = [
 
 [[package]]
 name = "miyu-fs"
-version = "2026.11.0"
-source = "git+https://github.com/miyu-agent/miyu?rev=70e9ab92ec2c78c041f9e12077d0f7d176d59942#70e9ab92ec2c78c041f9e12077d0f7d176d59942"
+version = "2026.12.4"
+source = "git+https://github.com/miyu-agent/miyu?rev=70e4768b482bc9ffc23eda197a61f45d5852dee5#70e4768b482bc9ffc23eda197a61f45d5852dee5"
 dependencies = [
  "ignore",
  "jiff",
@@ -1683,20 +1686,9 @@ dependencies = [
 ]
 
 [[package]]
-name = "miyu-goal"
-version = "2026.11.0"
-source = "git+https://github.com/miyu-agent/miyu?rev=70e9ab92ec2c78c041f9e12077d0f7d176d59942#70e9ab92ec2c78c041f9e12077d0f7d176d59942"
-dependencies = [
- "miyu-kernel",
- "miyu-tool",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "miyu-heap"
-version = "2026.11.0"
-source = "git+https://github.com/miyu-agent/miyu?rev=70e9ab92ec2c78c041f9e12077d0f7d176d59942#70e9ab92ec2c78c041f9e12077d0f7d176d59942"
+version = "2026.12.4"
+source = "git+https://github.com/miyu-agent/miyu?rev=70e4768b482bc9ffc23eda197a61f45d5852dee5#70e4768b482bc9ffc23eda197a61f45d5852dee5"
 dependencies = [
  "libc",
  "rustix",
@@ -1705,10 +1697,11 @@ dependencies = [
 
 [[package]]
 name = "miyu-http"
-version = "2026.11.0"
-source = "git+https://github.com/miyu-agent/miyu?rev=70e9ab92ec2c78c041f9e12077d0f7d176d59942#70e9ab92ec2c78c041f9e12077d0f7d176d59942"
+version = "2026.12.4"
+source = "git+https://github.com/miyu-agent/miyu?rev=70e4768b482bc9ffc23eda197a61f45d5852dee5#70e4768b482bc9ffc23eda197a61f45d5852dee5"
 dependencies = [
  "bytes",
+ "flate2",
  "h2",
  "http",
  "http-body",
@@ -1725,8 +1718,8 @@ dependencies = [
 
 [[package]]
 name = "miyu-ipc"
-version = "2026.11.0"
-source = "git+https://github.com/miyu-agent/miyu?rev=70e9ab92ec2c78c041f9e12077d0f7d176d59942#70e9ab92ec2c78c041f9e12077d0f7d176d59942"
+version = "2026.12.4"
+source = "git+https://github.com/miyu-agent/miyu?rev=70e4768b482bc9ffc23eda197a61f45d5852dee5#70e4768b482bc9ffc23eda197a61f45d5852dee5"
 dependencies = [
  "getrandom 0.4.3",
  "miyu-kernel",
@@ -1741,8 +1734,8 @@ dependencies = [
 
 [[package]]
 name = "miyu-kernel"
-version = "2026.11.0"
-source = "git+https://github.com/miyu-agent/miyu?rev=70e9ab92ec2c78c041f9e12077d0f7d176d59942#70e9ab92ec2c78c041f9e12077d0f7d176d59942"
+version = "2026.12.4"
+source = "git+https://github.com/miyu-agent/miyu?rev=70e4768b482bc9ffc23eda197a61f45d5852dee5#70e4768b482bc9ffc23eda197a61f45d5852dee5"
 dependencies = [
  "serde",
  "serde_json",
@@ -1751,8 +1744,8 @@ dependencies = [
 
 [[package]]
 name = "miyu-knowledge"
-version = "2026.11.0"
-source = "git+https://github.com/miyu-agent/miyu?rev=70e9ab92ec2c78c041f9e12077d0f7d176d59942#70e9ab92ec2c78c041f9e12077d0f7d176d59942"
+version = "2026.12.4"
+source = "git+https://github.com/miyu-agent/miyu?rev=70e4768b482bc9ffc23eda197a61f45d5852dee5#70e4768b482bc9ffc23eda197a61f45d5852dee5"
 dependencies = [
  "miyu-kernel",
  "miyu-tool",
@@ -1762,8 +1755,8 @@ dependencies = [
 
 [[package]]
 name = "miyu-log"
-version = "2026.11.0"
-source = "git+https://github.com/miyu-agent/miyu?rev=70e9ab92ec2c78c041f9e12077d0f7d176d59942#70e9ab92ec2c78c041f9e12077d0f7d176d59942"
+version = "2026.12.4"
+source = "git+https://github.com/miyu-agent/miyu?rev=70e4768b482bc9ffc23eda197a61f45d5852dee5#70e4768b482bc9ffc23eda197a61f45d5852dee5"
 dependencies = [
  "jiff",
  "miyu-config",
@@ -1773,8 +1766,8 @@ dependencies = [
 
 [[package]]
 name = "miyu-mcp"
-version = "2026.11.0"
-source = "git+https://github.com/miyu-agent/miyu?rev=70e9ab92ec2c78c041f9e12077d0f7d176d59942#70e9ab92ec2c78c041f9e12077d0f7d176d59942"
+version = "2026.12.4"
+source = "git+https://github.com/miyu-agent/miyu?rev=70e4768b482bc9ffc23eda197a61f45d5852dee5#70e4768b482bc9ffc23eda197a61f45d5852dee5"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.4.3",
@@ -1789,8 +1782,8 @@ dependencies = [
 
 [[package]]
 name = "miyu-memory"
-version = "2026.11.0"
-source = "git+https://github.com/miyu-agent/miyu?rev=70e9ab92ec2c78c041f9e12077d0f7d176d59942#70e9ab92ec2c78c041f9e12077d0f7d176d59942"
+version = "2026.12.4"
+source = "git+https://github.com/miyu-agent/miyu?rev=70e4768b482bc9ffc23eda197a61f45d5852dee5#70e4768b482bc9ffc23eda197a61f45d5852dee5"
 dependencies = [
  "miyu-kernel",
  "miyu-recall",
@@ -1828,8 +1821,8 @@ dependencies = [
 
 [[package]]
 name = "miyu-models"
-version = "2026.11.0"
-source = "git+https://github.com/miyu-agent/miyu?rev=70e9ab92ec2c78c041f9e12077d0f7d176d59942#70e9ab92ec2c78c041f9e12077d0f7d176d59942"
+version = "2026.12.4"
+source = "git+https://github.com/miyu-agent/miyu?rev=70e4768b482bc9ffc23eda197a61f45d5852dee5#70e4768b482bc9ffc23eda197a61f45d5852dee5"
 dependencies = [
  "miyu-config",
  "miyu-drivers",
@@ -1842,8 +1835,8 @@ dependencies = [
 
 [[package]]
 name = "miyu-net"
-version = "2026.11.0"
-source = "git+https://github.com/miyu-agent/miyu?rev=70e9ab92ec2c78c041f9e12077d0f7d176d59942#70e9ab92ec2c78c041f9e12077d0f7d176d59942"
+version = "2026.12.4"
+source = "git+https://github.com/miyu-agent/miyu?rev=70e4768b482bc9ffc23eda197a61f45d5852dee5#70e4768b482bc9ffc23eda197a61f45d5852dee5"
 dependencies = [
  "base64 0.22.1",
  "encoding_rs",
@@ -1864,18 +1857,19 @@ dependencies = [
 
 [[package]]
 name = "miyu-pipe"
-version = "2026.11.0"
-source = "git+https://github.com/miyu-agent/miyu?rev=70e9ab92ec2c78c041f9e12077d0f7d176d59942#70e9ab92ec2c78c041f9e12077d0f7d176d59942"
+version = "2026.12.4"
+source = "git+https://github.com/miyu-agent/miyu?rev=70e4768b482bc9ffc23eda197a61f45d5852dee5#70e4768b482bc9ffc23eda197a61f45d5852dee5"
 dependencies = [
  "libc",
+ "rustix",
  "tokio",
  "windows-sys 0.61.2",
 ]
 
 [[package]]
 name = "miyu-policy"
-version = "2026.11.0"
-source = "git+https://github.com/miyu-agent/miyu?rev=70e9ab92ec2c78c041f9e12077d0f7d176d59942#70e9ab92ec2c78c041f9e12077d0f7d176d59942"
+version = "2026.12.4"
+source = "git+https://github.com/miyu-agent/miyu?rev=70e4768b482bc9ffc23eda197a61f45d5852dee5#70e4768b482bc9ffc23eda197a61f45d5852dee5"
 dependencies = [
  "miyu-assemble",
  "miyu-config",
@@ -1889,8 +1883,8 @@ dependencies = [
 
 [[package]]
 name = "miyu-recall"
-version = "2026.11.0"
-source = "git+https://github.com/miyu-agent/miyu?rev=70e9ab92ec2c78c041f9e12077d0f7d176d59942#70e9ab92ec2c78c041f9e12077d0f7d176d59942"
+version = "2026.12.4"
+source = "git+https://github.com/miyu-agent/miyu?rev=70e4768b482bc9ffc23eda197a61f45d5852dee5#70e4768b482bc9ffc23eda197a61f45d5852dee5"
 dependencies = [
  "miyu-kernel",
  "serde",
@@ -1900,8 +1894,8 @@ dependencies = [
 
 [[package]]
 name = "miyu-sandbox"
-version = "2026.11.0"
-source = "git+https://github.com/miyu-agent/miyu?rev=70e9ab92ec2c78c041f9e12077d0f7d176d59942#70e9ab92ec2c78c041f9e12077d0f7d176d59942"
+version = "2026.12.4"
+source = "git+https://github.com/miyu-agent/miyu?rev=70e4768b482bc9ffc23eda197a61f45d5852dee5#70e4768b482bc9ffc23eda197a61f45d5852dee5"
 dependencies = [
  "landlock",
  "libc",
@@ -1914,11 +1908,10 @@ dependencies = [
 
 [[package]]
 name = "miyu-schedule"
-version = "2026.11.0"
-source = "git+https://github.com/miyu-agent/miyu?rev=70e9ab92ec2c78c041f9e12077d0f7d176d59942#70e9ab92ec2c78c041f9e12077d0f7d176d59942"
+version = "2026.12.4"
+source = "git+https://github.com/miyu-agent/miyu?rev=70e4768b482bc9ffc23eda197a61f45d5852dee5#70e4768b482bc9ffc23eda197a61f45d5852dee5"
 dependencies = [
  "miyu-kernel",
- "miyu-recall",
  "miyu-tool",
  "serde",
  "serde_json",
@@ -1926,8 +1919,8 @@ dependencies = [
 
 [[package]]
 name = "miyu-seeds"
-version = "2026.11.0"
-source = "git+https://github.com/miyu-agent/miyu?rev=70e9ab92ec2c78c041f9e12077d0f7d176d59942#70e9ab92ec2c78c041f9e12077d0f7d176d59942"
+version = "2026.12.4"
+source = "git+https://github.com/miyu-agent/miyu?rev=70e4768b482bc9ffc23eda197a61f45d5852dee5#70e4768b482bc9ffc23eda197a61f45d5852dee5"
 dependencies = [
  "image",
  "material-colors",
@@ -1935,8 +1928,8 @@ dependencies = [
 
 [[package]]
 name = "miyu-session"
-version = "2026.11.0"
-source = "git+https://github.com/miyu-agent/miyu?rev=70e9ab92ec2c78c041f9e12077d0f7d176d59942#70e9ab92ec2c78c041f9e12077d0f7d176d59942"
+version = "2026.12.4"
+source = "git+https://github.com/miyu-agent/miyu?rev=70e4768b482bc9ffc23eda197a61f45d5852dee5#70e4768b482bc9ffc23eda197a61f45d5852dee5"
 dependencies = [
  "base64 0.22.1",
  "miyu-config",
@@ -1961,8 +1954,8 @@ dependencies = [
 
 [[package]]
 name = "miyu-source"
-version = "2026.11.0"
-source = "git+https://github.com/miyu-agent/miyu?rev=70e9ab92ec2c78c041f9e12077d0f7d176d59942#70e9ab92ec2c78c041f9e12077d0f7d176d59942"
+version = "2026.12.4"
+source = "git+https://github.com/miyu-agent/miyu?rev=70e4768b482bc9ffc23eda197a61f45d5852dee5#70e4768b482bc9ffc23eda197a61f45d5852dee5"
 dependencies = [
  "base64 0.22.1",
  "jiff",
@@ -1982,8 +1975,8 @@ dependencies = [
 
 [[package]]
 name = "miyu-store"
-version = "2026.11.0"
-source = "git+https://github.com/miyu-agent/miyu?rev=70e9ab92ec2c78c041f9e12077d0f7d176d59942#70e9ab92ec2c78c041f9e12077d0f7d176d59942"
+version = "2026.12.4"
+source = "git+https://github.com/miyu-agent/miyu?rev=70e4768b482bc9ffc23eda197a61f45d5852dee5#70e4768b482bc9ffc23eda197a61f45d5852dee5"
 dependencies = [
  "argon2",
  "getrandom 0.4.3",
@@ -2005,8 +1998,8 @@ dependencies = [
 
 [[package]]
 name = "miyu-tool"
-version = "2026.11.0"
-source = "git+https://github.com/miyu-agent/miyu?rev=70e9ab92ec2c78c041f9e12077d0f7d176d59942#70e9ab92ec2c78c041f9e12077d0f7d176d59942"
+version = "2026.12.4"
+source = "git+https://github.com/miyu-agent/miyu?rev=70e4768b482bc9ffc23eda197a61f45d5852dee5#70e4768b482bc9ffc23eda197a61f45d5852dee5"
 dependencies = [
  "image",
  "imagesize 0.15.0",
@@ -2022,8 +2015,8 @@ dependencies = [
 
 [[package]]
 name = "miyu-view"
-version = "2026.11.0"
-source = "git+https://github.com/miyu-agent/miyu?rev=70e9ab92ec2c78c041f9e12077d0f7d176d59942#70e9ab92ec2c78c041f9e12077d0f7d176d59942"
+version = "2026.12.4"
+source = "git+https://github.com/miyu-agent/miyu?rev=70e4768b482bc9ffc23eda197a61f45d5852dee5#70e4768b482bc9ffc23eda197a61f45d5852dee5"
 dependencies = [
  "miyu-kernel",
  "serde",
