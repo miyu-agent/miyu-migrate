@@ -88,6 +88,16 @@ impl Stage {
         Ok(hash.to_string())
     }
 
+    /// 读回放进来的一份 blob。
+    ///
+    /// # Errors
+    ///
+    /// 哈希不合写法、读不出。
+    pub fn get(&self, blob: &str) -> io::Result<Vec<u8>> {
+        let hash = ContentHash::parse(blob).map_err(io::Error::other)?;
+        fs::read(self.blobs.path(&hash))
+    }
+
     /// 会话 `id` 的事件写成日志、打成包，交回包的位置。已经打过的（重跑）先删掉暂存里的旧的。
     ///
     /// # Errors

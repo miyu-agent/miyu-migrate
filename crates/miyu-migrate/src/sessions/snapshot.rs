@@ -1,6 +1,8 @@
 //! 策略快照（细则第一节第 8 条）：快照缺了核心的必要格就读不回来，不手写。每个新人格经协议建一个临时会话，读它第一条
-//! `session.created` 的 `policy`，从数据根的 blob 库取出快照的字节，再删掉临时会话。同一个人格的存档共用这一份；快照里的
+//! `session.created` 的 `policy`，从数据根的 blob 库取出快照的字节，再删掉临时会话。同一个人格的会话共用这一份；快照里的
 //! `persona` 决定导进来以后进哪个人格的回合库。
+//!
+//! 那一条 `session.created` 的正文也一起带出来（施工 MG-24）：本机会话的权限、起不起标题这些照它抄，和你现在新开一个会话一样。
 
 use serde_json::{Value, json};
 
@@ -18,6 +20,8 @@ pub struct Snapshot {
     pub hash: String,
     /// 字节。
     pub bytes: Vec<u8>,
+    /// 临时会话第一条 `session.created` 的正文。
+    pub created: Value,
 }
 
 /// 照 `persona`（`None` 是明着无人格）借一份快照。
@@ -32,7 +36,7 @@ pub fn borrow(
 ) -> Result<Snapshot, Said> {
     let created = core.call(
         "session.create",
-        json!({"persona": persona, "titles": false, "memory": "persona"}),
+        json!({"persona": persona, "memory": "persona"}),
     )?;
     let id = created["session"].as_str().unwrap_or_default().to_string();
     let read = read_policy(root, &id);
@@ -56,7 +60,8 @@ fn read_policy(root: &DataRoot, id: &str) -> Result<Snapshot, Said> {
         .first()
         .map(|event| serde_json::to_value(event).unwrap_or(Value::Null))
         .unwrap_or(Value::Null);
-    let hash = first["body"]["policy"]
+    let created = first["body"].clone();
+    let hash = created["policy"]
         .as_str()
         .ok_or_else(|| failed("session.created has no policy".to_string()))?
         .to_string();
@@ -64,5 +69,9 @@ fn read_policy(root: &DataRoot, id: &str) -> Result<Snapshot, Said> {
     let bytes = Blobs::new(root.blobs())
         .get(&parsed)
         .map_err(|error| failed(format!("{error:?}")))?;
-    Ok(Snapshot { hash, bytes })
+    Ok(Snapshot {
+        hash,
+        bytes,
+        created,
+    })
 }

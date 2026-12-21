@@ -1,8 +1,10 @@
 //! 一轮的附带（细则第一节第 11 条「工具的附带」「溢出」「插话」、提问）：照旧编号读出来，拼事件时接到对应的地方。
 //!
 //! - 工具出的图 `image_assets`、内嵌媒体 `turn_inline_media`（有字节的；没字节、`source` 是本机路径的照旧根换到副本里读，读不到
-//!   的写一块字说没迁过来）、产物 `artifact_assets`：照工具调用的旧编号接在那一条 `tool.result` 的字后面；
-//! - 溢出 `state/spill/<会话>/<turn>-<call>-<工具>.txt`：对得上一个调用的，原文作文件块接在那一条 `tool.result` 后面；
+//!   的写一块字说没迁过来）、产物 `artifact_assets`：照工具调用的旧编号接在那一条 `tool.result` 上；
+//! - 溢出 `state/spill/<会话>/<turn>-<call>-<工具>.txt`：对得上一个调用的，原文接在那一条 `tool.result` 上；
+//!
+//!   旧版发给模型的只有内嵌媒体，出的图只给人看，产物、溢出只有路径（[`For`]）：接着聊的会话照样分开，不把它们塞进每次请求；
 //! - 提问 `question_exchanges`：一问一答写成一次 `ask_user` 调用和结果；
 //! - 插话 `queued_prompts`（`consumed`、挂在这一轮的）：照 `seq` 各一条带这一轮的 `message.user`。
 
@@ -25,6 +27,19 @@ pub struct Raw {
     pub bytes: Option<Vec<u8>>,
     /// 是图片（`image`），别的写文件块。
     pub image: bool,
+    /// 旧版给谁看的。
+    pub to: For,
+}
+
+/// 旧版里这一样附带给谁看的（施工 MG-24）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum For {
+    /// 内嵌媒体：发给模型看的。
+    Model,
+    /// 工具出的图：画给人看，不发给模型。
+    Person,
+    /// 产物、溢出的全文：模型只知道路径，要看自己去读。
+    Path,
 }
 
 /// 一个会话里每一轮的附带，照旧 turn_id。
@@ -96,6 +111,7 @@ fn images(db: &Db, session: &str, extras: &mut Extras) {
                 media_type: mime,
                 bytes: row.get(4)?,
                 image: true,
+                to: For::Person,
             });
         Ok(())
     });
@@ -147,6 +163,7 @@ fn inline(db: &Db, session: &str, (copy, original): (&Path, &Path), extras: &mut
                 media_type: mime,
                 bytes,
                 image: kind == "image",
+                to: For::Model,
             });
         Ok(())
     });
@@ -171,6 +188,7 @@ fn artifacts(db: &Db, session: &str, extras: &mut Extras) {
                 media_type: text(row, 3)?,
                 bytes: row.get(4)?,
                 image: false,
+                to: For::Path,
             });
         Ok(())
     });
@@ -250,6 +268,7 @@ fn spill(dir: &Path, extras: &mut Extras) {
                 media_type: "text/plain".to_string(),
                 bytes: fs::read(&file).ok(),
                 image: false,
+                to: For::Path,
             });
     }
 }

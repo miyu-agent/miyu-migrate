@@ -1,6 +1,7 @@
-//! 会话：编号照旧编号算、同输入同编号、时间段是创建时刻；时刻写成 UTC 毫秒。一轮拼成的事件在 `tests/turns.rs`，场所会话（群、
-//! 私聊、被挤出的轮）在 `tests/venue.rs`；这里是它们共用的。
+//! 会话：编号照旧编号算、同输入同编号、时间段是创建时刻；时刻写成 UTC 毫秒。一轮拼成的事件在 `tests/turns.rs`，接着聊要的在
+//! `tests/resume.rs`，场所会话（群、私聊、被挤出的轮）在 `tests/venue.rs`；这里是它们共用的。
 
+mod resume;
 mod turns;
 mod venue;
 
@@ -85,6 +86,7 @@ pub(super) const HEAD: Head<'static> = Head {
     persona: Some("persona-1"),
     who: Who::Person,
     parent: None,
+    local: None,
 };
 
 /// 每一条核心都读得懂，整份过得了核心的账本（载入时查的那一套）。

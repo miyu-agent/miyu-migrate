@@ -62,6 +62,10 @@ pub struct Turn {
     pub status: String,
     /// 摘要行。
     pub summary: bool,
+    /// 旧版发请求时不再带的（压进了摘要的、作废的摘要行）。
+    pub hidden: bool,
+    /// 这一轮在哪个目录里干活；老库没有这一列。
+    pub workspace: Option<String>,
     /// 回复的供应商。
     pub provider: Option<String>,
     /// 回复的模型。
@@ -255,6 +259,8 @@ impl Db {
                 "assistant_model",
                 "tool_flow",
                 "replay_journal",
+                "hidden",
+                "workspace",
             ],
             "WHERE session_id = ?1 ORDER BY seq, turn_id",
         )?
@@ -278,6 +284,8 @@ impl Db {
                 model: row.get(11)?,
                 tool_flow: row.get(12)?,
                 replay_journal: row.get(13)?,
+                hidden: row.get::<_, Option<i64>>(14)?.unwrap_or_default() != 0,
+                workspace: row.get(15)?,
                 evicted: false,
                 followups: Vec::new(),
             })

@@ -267,6 +267,8 @@ fn local_sessions_become_archives_once() {
         note.contains("被挤出上下文的 3 轮拼回了原来的会话"),
         "{note}"
     );
+    assert!(note.contains("1 个会话在旧版里压缩过"), "{note}");
+    assert!(note.contains("QQ 的会话 2 个是只读存档"), "{note}");
     let created = ids::parse("2026-09-25T07:00:00.123456+00:00")
         .unwrap()
         .as_millisecond() as u64;
@@ -300,7 +302,7 @@ fn local_sessions_become_archives_once() {
     assert_eq!(
         said,
         vec!["turn_1 说", "turn_2 说", "turn_3 说"],
-        "摘要行不导，隐藏的照导"
+        "摘要行不当一轮，隐藏的照导"
     );
     let first_said = events
         .iter()
@@ -328,7 +330,17 @@ fn local_sessions_become_archives_once() {
         .filter(|event| event["kind"] == "turn.ended")
         .map(|event| event["body"]["reason"].as_str().unwrap())
         .collect();
-    assert_eq!(ended, vec!["completed", "interrupted", "interrupted"]);
+    assert_eq!(
+        ended,
+        vec!["completed", "completed", "interrupted", "interrupted"],
+        "第二个是摘要写成的检查点"
+    );
+    let summaries: Vec<Value> = logged(&fresh.root, &id)
+        .iter()
+        .filter(|event| event["kind"] == "context.compacted")
+        .map(|event| event["body"]["summary"].clone())
+        .collect();
+    assert_eq!(summaries, vec![json!("summary_1 答")]);
     let refused = core.call("session.send", json!({"session": id, "text": "还在吗"}));
     assert_eq!(refused.unwrap_err().code, "archived");
 

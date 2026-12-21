@@ -1,18 +1,22 @@
 //! 一个会话（连同它的子代理会话）：附件、工具的附带放进暂存、拼事件、打成一个包、`session.import {archive: true}`（细则第一节第
-//! 4、14、15 条）。
+//! 4、14、15 条）。本机会话导进去以后，附件、工具输出的全文和产物落成会话附件目录里的文件，默认工作区建好（施工 MG-24）。
 
 use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
-use serde_json::{Value, json};
+use serde_json::json;
+
+use miyu_client::places::DataRoot;
+use miyu_kernel::id::SessionId;
 
 use crate::core::{Core, Said};
 use crate::layout::Layout;
 
-use super::events::{Attached, Built, Head, Media, build};
-use super::extras::{Extras, Raw};
+use super::events::{Attached, Built, Child, Head, Local, Media, Piece, build};
+use super::extras::{Extras, For, Raw};
 use super::ids;
+use super::kept::Kept;
 use super::old::{Attachment, Session, Turn};
 use super::said::Who;
 use super::snapshot::Snapshot;
@@ -39,7 +43,12 @@ pub struct Job {
     pub parent: Option<(String, u64)>,
     /// 子代理会话（连孙代理，都在这一个包里）。
     pub children: Vec<Job>,
+    /// 最后一次干活的目录，还在的才有（[`workplace`]）；没有的照新会话的默认工作区。
+    pub cwd: Option<String>,
 }
+
+/// 没有名字、派它的那次调用也没写标题的子代理会话，任务的标题写它。
+const SUBAGENT: &str = "子代理";
 
 /// [`Who`] 的自有版本。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -81,7 +90,7 @@ pub fn id_of(session: &Session, source: &str) -> String {
 /// 连接断了的交回 [`Said`]。
 pub fn one(
     core: &mut dyn Core,
-    copy: &Layout,
+    (root, copy): (&DataRoot, &Layout),
     job: &Job,
     (stage, snapshot, persona): (&Stage, &Snapshot, Option<&str>),
 ) -> Result<Result<(bool, Built), String>, Said> {
@@ -90,8 +99,29 @@ pub fn one(
     }
     let mut sessions = Vec::new();
     let mut total = Built::default();
+    let mut files = Vec::new();
+    let numbers = numbers(job);
+    // 场所会话只看不聊，照旧写：附件只放 blob 库，开头写死。
+    let here = job.venue == "local";
+    let own = SessionId::parse(&job.id())
+        .ok()
+        .map(|id| root.session_workspace(&id));
     for one in std::iter::once(job).chain(job.children.iter()) {
-        let attached = attach(copy, stage, one);
+        let mut kept = here.then(|| Kept::new(root, &one.id())).flatten();
+        let attached = attach(copy, stage, one, kept.as_mut());
+        files.extend(kept);
+        let local = here.then(|| Local {
+            opened: snapshot.created.clone(),
+            cwd: one
+                .cwd
+                .clone()
+                .or_else(|| job.cwd.clone())
+                .or_else(|| own.as_ref().map(|own| own.to_string_lossy().into_owned()))
+                .unwrap_or_default(),
+            workspace_from: one.parent.is_some().then(|| job.id()),
+            job: numbers.get(one.session.id.as_str()).cloned(),
+            children: children(job, &one.session.id, &numbers),
+        });
         let parent = one
             .parent
             .as_ref()
@@ -102,6 +132,7 @@ pub fn one(
             persona,
             who: one.who.who(),
             parent: parent.as_ref().map(|(id, depth)| (id.as_str(), *depth)),
+            local: local.as_ref(),
         };
         let mut built = build(&head, &one.session, &one.turns, &attached);
         let raws: usize = one.extras.tools.values().map(Vec::len).sum();
@@ -128,11 +159,72 @@ pub fn one(
         }
         Err(said) => return Ok(Err(format!("import-{}", said.code))),
     };
+    // 会话目录这时才有。写不进的不算没导成：字、调用都在，数出来写进报告。
+    total.unwritten = files.iter().map(|kept| kept.write(stage)).sum();
+    if here && let Some(own) = own {
+        // 新会话的默认工作区是造会话时建的；没有它，接着聊时命令没有地方跑。
+        total.unwritten += u64::from(fs::create_dir_all(own).is_err());
+    }
     let id = job.id();
     let present = imported["present"]
         .as_array()
         .is_some_and(|list| list.iter().any(|one| one == id.as_str()));
     Ok(Ok((present, total)))
+}
+
+/// 这个包里每个子代理会话（旧编号）的任务编号：同新版的写法，主会话派的是 `j1`、`j2`，`j1` 派的是 `j1.1`。
+fn numbers(job: &Job) -> HashMap<&str, String> {
+    let mut numbers = HashMap::new();
+    let mut open = vec![(job.session.id.as_str(), String::new())];
+    while let Some((parent, own)) = open.pop() {
+        for (n, child) in spawned(job, parent).enumerate() {
+            let number = match own.is_empty() {
+                true => format!("j{}", n + 1),
+                false => format!("{own}.{}", n + 1),
+            };
+            open.push((&child.session.id, number.clone()));
+            numbers.insert(child.session.id.as_str(), number);
+        }
+    }
+    numbers
+}
+
+/// `parent`（旧编号）直接派的子代理会话。
+fn spawned<'a>(job: &'a Job, parent: &'a str) -> impl Iterator<Item = &'a Job> {
+    job.children.iter().filter(move |child| {
+        child
+            .parent
+            .as_ref()
+            .is_some_and(|(direct, _)| direct == parent)
+    })
+}
+
+/// `parent`（旧编号）直接派的，写成任务要的几样。
+fn children(job: &Job, parent: &str, numbers: &HashMap<&str, String>) -> Vec<Child> {
+    spawned(job, parent)
+        .filter_map(|child| {
+            let name = child.session.name.trim();
+            Some(Child {
+                old: child.session.id.clone(),
+                id: child.id(),
+                job: numbers.get(child.session.id.as_str())?.clone(),
+                title: if name.is_empty() { SUBAGENT } else { name }.to_string(),
+            })
+        })
+        .collect()
+}
+
+/// 这几轮最后一次干活的目录：接着聊还在那里干活。不是绝对路径的、不在了的、在旧数据根 `original` 或者新数据根 `new` 里的（旧版自己的
+/// 工作目录）不算，交回 `None`，照新会话的默认工作区。
+pub fn workplace(turns: &[Turn], original: &Path, new: &Path) -> Option<String> {
+    let last = turns
+        .iter()
+        .rev()
+        .filter_map(|turn| turn.workspace.as_deref())
+        .find(|dir| !dir.trim().is_empty())?;
+    let dir = Path::new(last);
+    (dir.is_absolute() && !dir.starts_with(original) && !dir.starts_with(new) && dir.is_dir())
+        .then(|| last.to_string())
 }
 
 /// 子会话 `old`（旧编号）的父会话：主会话或者另一个子会话。找不到的当是主会话（排的时候已经核过）。
@@ -146,6 +238,7 @@ fn parent_of(job: &Job, old: &str) -> Session {
 fn add(total: &mut Built, built: &Built) {
     total.turns += built.turns;
     total.summaries += built.summaries;
+    total.checkpoints += built.checkpoints;
     total.attachments += built.attachments;
     total.replay_only += built.replay_only;
     total.evicted += built.evicted;
@@ -155,15 +248,19 @@ fn add(total: &mut Built, built: &Built) {
     total.unplaced += built.unplaced;
 }
 
-/// 一个会话接在别处的块：附件、工具的附带放进暂存的 blob 库。
-fn attach(copy: &Layout, stage: &Stage, job: &Job) -> Attached {
+/// 一个会话接在别处的块：附件、工具的附带放进暂存的 blob 库。要落成文件的会话（`kept`）给它们定好名字，块里带上路径。
+fn attach(copy: &Layout, stage: &Stage, job: &Job, mut kept: Option<&mut Kept>) -> Attached {
     let mut attached = Attached {
         questions: job.extras.questions.clone(),
         ..Attached::default()
     };
     for attachment in &job.attachments {
-        if let Some(one) = bytes(copy, attachment).and_then(|bytes| put(stage, attachment, &bytes))
+        if let Some(mut one) =
+            bytes(copy, attachment).and_then(|bytes| put(stage, attachment, &bytes))
         {
+            one.path = kept
+                .as_deref_mut()
+                .map(|kept| kept.place(&one.name, &one.blob));
             attached
                 .user
                 .entry(attachment.turn.clone())
@@ -171,19 +268,28 @@ fn attach(copy: &Layout, stage: &Stage, job: &Job) -> Attached {
                 .push(one);
         }
     }
-    let mut tools: HashMap<(String, String), Vec<Value>> = HashMap::new();
-    for (key, raws) in &job.extras.tools {
-        let blocks = raws.iter().map(|raw| tool_block(stage, raw)).collect();
-        tools.insert(key.clone(), blocks);
+    // 照编号的先后：给文件定名字时，同名的谁先谁后每次跑都一样，重跑拼出来的日志才一样。
+    let mut keys: Vec<&(String, String)> = job.extras.tools.keys().collect();
+    keys.sort();
+    for key in keys {
+        let pieces = job.extras.tools[key]
+            .iter()
+            .map(|raw| piece(stage, raw, kept.as_deref_mut()))
+            .collect();
+        attached.tools.insert(key.clone(), pieces);
     }
-    attached.tools = tools;
     attached
 }
 
-/// 工具的一样附带写成一块：图、文件；没有字节、放不进的写一块字说没迁过来。
-fn tool_block(stage: &Stage, raw: &Raw) -> Value {
+/// 工具的一样附带：图、文件；没有字节、放不进的写一块字说没迁过来。
+///
+/// 要落成文件的会话（`kept`）接着聊得下去，照旧版给谁看的分（[`For`]）：给人看的图画给人看、不发给模型；产物、溢出的全文落成文件，
+/// 只写路径，AI 要看自己去读。照旧接成图、文件块的话，它们会整份跟着每次请求发出去（文本文件一份最多 64 KiB），旧版没有这样发过。
+fn piece(stage: &Stage, raw: &Raw, kept: Option<&mut Kept>) -> Piece {
     let Some(blob) = raw.bytes.as_deref().and_then(|bytes| stage.put(bytes).ok()) else {
-        return json!({"type": "text", "text": format!("[旧版图片：{}，没有迁过来]", raw.name)});
+        return Piece::Block(
+            json!({"type": "text", "text": format!("[旧版图片：{}，没有迁过来]", raw.name)}),
+        );
     };
     let size = raw
         .image
@@ -195,7 +301,8 @@ fn tool_block(stage: &Stage, raw: &Raw) -> Value {
         .flatten()
         .map(|size| (size.width as u64, size.height as u64))
         .filter(|(width, height)| *width > 0 && *height > 0);
-    super::said::block(&Media {
+    let bytes = raw.bytes.as_deref().map_or(0, <[u8]>::len);
+    let mut media = Media {
         blob,
         name: raw.name.clone(),
         media_type: if raw.media_type.trim().is_empty() {
@@ -204,7 +311,30 @@ fn tool_block(stage: &Stage, raw: &Raw) -> Value {
             raw.media_type.clone()
         },
         size,
-    })
+        path: None,
+    };
+    let Some(kept) = kept else {
+        return Piece::Block(super::said::block(&media));
+    };
+    match (raw.to, size) {
+        (For::Model, _) => {
+            media.path = Some(kept.place(&media.name, &media.blob));
+            Piece::Block(super::said::block(&media))
+        }
+        (For::Person, Some((width, height))) => Piece::Sent(json!({
+            "blob": media.blob,
+            "name": media.name,
+            "media_type": media.media_type,
+            "width": width,
+            "height": height,
+        })),
+        (For::Person | For::Path, _) => Piece::Block(json!({
+            "type": "path",
+            "name": media.name,
+            "path": kept.place(&media.name, &media.blob),
+            "size": bytes,
+        })),
+    }
 }
 
 /// 附件的字节：库里的，或者 `state/attachments/<编号>/<文件名>`。都没有的是 `None`。
@@ -240,5 +370,6 @@ fn put(stage: &Stage, attachment: &Attachment, bytes: &[u8]) -> Option<Media> {
         name: attachment.file_name.clone(),
         media_type,
         size,
+        path: None,
     })
 }

@@ -27,6 +27,11 @@ pub fn fresh() -> Fresh {
 
 /// 同 [`fresh`]，数据根放在 `parent` 下（演练的东西大，不放 `/tmp`）。
 pub fn fresh_in(parent: &Path) -> Fresh {
+    fresh_with(parent, Script::new(Vec::new()))
+}
+
+/// 同 [`fresh_in`]，模型照 `script` 演：留一份它的克隆，发了什么请求问它。
+pub fn fresh_with(parent: &Path, script: Script) -> Fresh {
     let dir = tempfile::tempdir_in(parent).unwrap();
     let env = Env {
         platform: Platform::current(),
@@ -67,7 +72,7 @@ pub fn fresh_in(parent: &Path) -> Fresh {
                 miyu_endpoint::Core::new(
                     serving.clone(),
                     resources,
-                    Arc::new(Script::new(Vec::new())),
+                    Arc::new(script),
                     miyu_tool::Catalog::default(),
                     None,
                     opened.token.clone(),

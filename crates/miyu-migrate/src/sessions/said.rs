@@ -5,6 +5,8 @@
 //! - 群：照每行开头的号拆（[`group::split`]），一行一条，`by` 是那个人（拆不出号的 `qq:unknown`），`venue` 那一格记平台编号、
 //!   名字、引用、@；拆不出一行的整段当一条 `qq:unknown`。附件接在第一条后面。
 //!
+//! 能接着聊的会话里，一个字都没有的（只留下回复的轮）写一句 [`NOTHING`]：它要跟着历史发出去，有的供应商不收空的话。
+//!
 //! 被挤出的轮里排着并进来的话（`followup:`、`before:`）各一条，号、编号照旧版附在正文后面的可信元数据。第一条是引起这一轮的，
 //! 别的排在 `turn.started` 后面。
 
@@ -13,6 +15,12 @@ use serde_json::{Value, json};
 use super::events::Media;
 use super::group;
 use super::old::Turn;
+
+/// 旧库里没有这句话的原文。
+const NOTHING: &str = "[旧版没有留下这句话]";
+
+/// 旧版把文本附件的内容、别的附件的路径接在话后面，一个附件一段，这是一段的开头。
+const ATTACHED: &str = "\n\n<user-attachment name=";
 
 /// 这个会话里说话的是谁。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,10 +44,19 @@ pub struct Said {
     pub unknown: bool,
 }
 
-/// 一轮里人说的话。`venue` 是会话的场所。交回几条（至少一条）和附件几个。
-pub fn said(venue: &str, who: Who<'_>, turn: &Turn, media: &[Media]) -> (Vec<Said>, u64) {
+/// 一轮里人说的话。`venue` 是会话的场所，`resume` 是这个会话能不能接着聊。交回几条（至少一条）和附件几个。
+pub fn said(
+    (venue, resume): (&str, bool),
+    who: Who<'_>,
+    turn: &Turn,
+    media: &[Media],
+) -> (Vec<Said>, u64) {
     let shown = if turn.display_content.trim().is_empty() {
-        turn.user_content.as_str()
+        // 只传了附件、没写字的：交给模型的原文里抄着附件的内容，附件另外接成块，不带两份。
+        match (media, turn.user_content.find(ATTACHED)) {
+            ([_, ..], Some(at)) if resume => &turn.user_content[..at],
+            _ => turn.user_content.as_str(),
+        }
     } else {
         turn.display_content.as_str()
     };
@@ -85,10 +102,31 @@ pub fn said(venue: &str, who: Who<'_>, turn: &Turn, media: &[Media]) -> (Vec<Sai
             attached += 1;
         }
     }
+    if resume {
+        for one in &mut all {
+            spoken(&mut one.body["blocks"]);
+        }
+    }
     (all, attached)
 }
 
-/// 一条只有字的：空的写一个空字块（`blocks` 不能是空的）。
+/// 只有空白的字：后面接着附件的去掉那一块，别的写 [`NOTHING`]。
+fn spoken(blocks: &mut Value) {
+    let Some(blocks) = blocks.as_array_mut() else {
+        return;
+    };
+    let blank = blocks
+        .first()
+        .and_then(|block| block["text"].as_str())
+        .is_some_and(|text| text.trim().is_empty());
+    match (blank, blocks.len()) {
+        (true, 1) => blocks[0]["text"] = json!(NOTHING),
+        (true, _) => drop(blocks.remove(0)),
+        _ => {}
+    }
+}
+
+/// 一条只有字的。
 fn plain(by: Value, text: &str, place: Option<Value>) -> Said {
     let unknown = by["id"] == "qq:unknown";
     let mut body = json!({"blocks": [{"type": "text", "text": text}]});
@@ -128,9 +166,9 @@ fn from_line(venue: &str, line: &group::Line) -> Said {
     plain(external(venue, line.qq.as_deref()), &text, Some(place))
 }
 
-/// 一个附件的块：认出大小的图片写图片块，别的写文件块。
+/// 一个附件的块：认出大小的图片写图片块，别的写文件块；落成了文件的带上路径。
 pub fn block(media: &Media) -> Value {
-    match media.size {
+    let mut block = match media.size {
         Some((width, height)) => json!({
             "type": "image",
             "blob": media.blob,
@@ -145,5 +183,9 @@ pub fn block(media: &Media) -> Value {
             "name": media.name,
             "media_type": media.media_type,
         }),
+    };
+    if let Some(path) = &media.path {
+        block["path"] = json!(path);
     }
+    block
 }

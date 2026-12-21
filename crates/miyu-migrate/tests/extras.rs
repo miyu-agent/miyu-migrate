@@ -1,5 +1,6 @@
-//! 一轮的附带迁进真核心（进程里起）：工具出的图、内嵌媒体、溢出接在那一条工具结果后面；提问写成 `ask_user`；插话带着这一轮；
-//! 只有展示转录的轮照转录拼出工具（失败的是 `error`）；子代理、孙代理作子会话和主会话一个包，`parent`、`depth` 对。
+//! 一轮的附带迁进真核心（进程里起）：内嵌媒体接在那一条工具结果后面，工具出的图只给人看，溢出落成会话目录里的文件；提问写成
+//! `ask_user`；插话带着这一轮；只有展示转录的轮照转录拼出工具（失败的是 `error`）；子代理、孙代理作子会话和主会话一个包，
+//! `parent`、`depth` 对。
 
 #![allow(clippy::unwrap_used, reason = "测试：读坏了就该停")]
 
@@ -183,6 +184,7 @@ fn tool_extras_questions_queued_replays_and_children_come_along() {
             "message.user",
             "message.assistant",
             "tool.result",
+            "child.reported",
             "message.assistant",
             "tool.result",
             "message.assistant",
@@ -203,29 +205,33 @@ fn tool_extras_questions_queued_replays_and_children_come_along() {
         .iter()
         .map(|block| block["type"].as_str().unwrap())
         .collect();
+    assert_eq!(shot, vec!["text", "image", "path"], "内嵌的图、溢出");
+    assert_eq!(main[5]["body"]["sent"][0]["name"], "img_1.png", "出的图");
+    let spill = &main[5]["body"]["blocks"][2];
+    assert_eq!(spill["name"], "turn_1-call_x-shot.txt");
     assert_eq!(
-        shot,
-        vec!["text", "image", "image", "file"],
-        "图、内嵌的图、溢出"
+        std::fs::read_to_string(spill["path"].as_str().unwrap()).unwrap(),
+        "很长的输出"
     );
+    // 哪一次调用派的不知道了：记在头一次调用上。
     assert_eq!(
-        main[5]["body"]["blocks"][3]["name"],
-        "turn_1-call_x-shot.txt"
+        main[5]["body"]["effects"][0]["session"],
+        id("sess_kid").as_str()
     );
-    assert_eq!(main[6]["body"]["blocks"][0]["name"], "ask_user");
-    assert_eq!(main[7]["body"]["blocks"][0]["text"], "问：选哪个\n答：甲");
-    assert_eq!(main[8]["body"]["blocks"][0]["text"], "好了");
+    assert_eq!(main[7]["body"]["blocks"][0]["name"], "ask_user");
+    assert_eq!(main[8]["body"]["blocks"][0]["text"], "问：选哪个\n答：甲");
+    assert_eq!(main[9]["body"]["blocks"][0]["text"], "好了");
     assert_eq!(
-        main[12]["body"]["blocks"],
+        main[13]["body"]["blocks"],
         json!([
             {"type": "text", "text": "我查查"},
-            {"type": "tool_call", "call_id": "call_13_1", "name": "read", "args": "{\"path\":\"/a\"}"}
+            {"type": "tool_call", "call_id": "call_14_1", "name": "read", "args": "{\"path\":\"/a\"}"}
         ]),
         "只有展示转录的照转录拼"
     );
-    assert_eq!(main[13]["body"]["status"], "error");
+    assert_eq!(main[14]["body"]["status"], "error");
     assert_eq!(
-        main[14]["body"]["blocks"][0]["text"], "没找到",
+        main[15]["body"]["blocks"][0]["text"], "没找到",
         "最后一句不写两遍"
     );
 

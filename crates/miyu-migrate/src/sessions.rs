@@ -5,13 +5,19 @@
 //! 数出来。
 //!
 //! 新编号由旧编号算出来（[`ids::session_id`]），重跑时导入回 `present`，不重复。
+//!
+//! 本机会话的日志写成接得下去的样子（施工 MG-24）：旧版最新的那份摘要写成压缩检查点（[`checkpoint`]），接着聊时的上下文同旧版当时的；
+//! QQ 的场所会话一直是只读存档。
 
+mod calls;
+mod checkpoint;
 mod events;
 pub mod evicted;
 mod extras;
 pub mod group;
 pub mod ids;
 mod import;
+mod kept;
 mod old;
 mod rounds;
 mod said;
@@ -30,8 +36,8 @@ use crate::report::{Item, Skip, Status};
 use crate::words::Language;
 use crate::words::sessions::Sessions;
 
-pub use events::{Attached, Built, Head, Media, build};
-pub use extras::{Extras, Raw};
+pub use events::{Attached, Built, Child, Head, Local, Media, Piece, build};
+pub use extras::{Extras, For, Raw};
 pub use import::{Job, Owned};
 pub use old::{Attachment, Binding, Db, NEWEST, Session, Turn};
 pub use said::Who;
@@ -47,8 +53,12 @@ pub struct Counted {
     pub present: u64,
     /// 几轮。
     pub turns: u64,
-    /// 跳过的摘要行。
+    /// 跳过的摘要行：作废的、空的、场所会话的。
     pub summaries: u64,
+    /// 最新的摘要写成的压缩检查点。
+    pub checkpoints: u64,
+    /// 其中 QQ 的场所会话：一直是只读存档。
+    pub venues: u64,
     /// 附件。
     pub attachments: u64,
     /// 只有展示转录、工具细节没导的轮。
@@ -65,6 +75,8 @@ pub struct Counted {
     pub children: u64,
     /// 工具的附带对不上调用、没接上的。
     pub unplaced: u64,
+    /// 没写成的文件、没建成的工作区。
+    pub unwritten: u64,
 }
 
 /// 迁会话：读 `copy`（解出来的副本，旧根原来在 `original`）的会话库，人格照 `mapped`，暂存在 `stage`，导进 `core`（数据根 `root`：借快照时读它的
@@ -116,7 +128,7 @@ pub fn migrate(
         Err(error) => return Ok(archived(item, (words.no_stage)(&error.to_string()))),
     };
     let (jobs, unreadable) = plan(
-        (copy, original),
+        (copy, original, root.path()),
         &source,
         &db,
         (&sessions, &bindings),
@@ -152,12 +164,19 @@ pub fn migrate(
                 borrowed
             }
         };
-        match import::one(core, copy, job, (&stage, &snapshot, persona.as_deref()))? {
+        match import::one(
+            core,
+            (root, copy),
+            job,
+            (&stage, &snapshot, persona.as_deref()),
+        )? {
             Ok((present, built)) => {
                 counted.sessions += 1;
                 counted.present += u64::from(present);
                 counted.turns += built.turns;
                 counted.summaries += built.summaries;
+                counted.checkpoints += built.checkpoints;
+                counted.venues += u64::from(job.venue != "local");
                 counted.attachments += built.attachments;
                 counted.replay_only += built.replay_only;
                 counted.evicted += built.evicted;
@@ -165,6 +184,7 @@ pub fn migrate(
                 counted.tool_blocks += built.tool_blocks;
                 counted.questions += built.questions;
                 counted.unplaced += built.unplaced;
+                counted.unwritten += built.unwritten;
                 counted.children += job.children.len() as u64;
             }
             Err(why) => item.skipped.push(skip(&job.session.id, &why)),
@@ -188,7 +208,7 @@ pub fn migrate(
 /// 排出要导的会话：会话库里该导的，被挤出的轮拼回去；原来的会话不在了的（或者是空的 `origin_session_id`），照人格归进一个兜底
 /// 的本机存档。不导的记进 `skipped`。交回要导的，和读不了的被挤出的库（scope）。
 fn plan(
-    (copy, original): (&Layout, &Path),
+    (copy, original, new): (&Layout, &Path, &Path),
     source: &str,
     db: &Db,
     (sessions, bindings): (&[Session], &HashMap<String, Binding>),
@@ -257,6 +277,7 @@ fn plan(
         let extras = Extras::read(db, &session.id, &copy.root, original);
         let turns = queue(turns, &extras, &who);
         jobs.push(Job {
+            cwd: import::workplace(&turns, original, new),
             session: session.clone(),
             turns,
             attachments,
@@ -268,7 +289,14 @@ fn plan(
             children: Vec::new(),
         });
     }
-    adopt((copy, original), source, db, sessions, &mut jobs, skipped);
+    adopt(
+        (copy, original, new),
+        source,
+        db,
+        sessions,
+        &mut jobs,
+        skipped,
+    );
     for (scope, turns) in leftover {
         let first = turns
             .first()
@@ -298,6 +326,7 @@ fn plan(
             source: format!("state/personas/{scope}/memory/evicted_context.db"),
             parent: None,
             children: Vec::new(),
+            cwd: None,
         });
     }
     (jobs, unreadable)
@@ -322,7 +351,7 @@ fn queue(mut turns: Vec<Turn>, extras: &Extras, who: &Owned) -> Vec<Turn> {
 /// `sessions.depth`（v39 以前写的是 0，照往上几层算）。根不在要导的里面的（父会话没了、根是不导的）不导，报告里写
 /// `orphan-subagent`。
 fn adopt(
-    (copy, original): (&Layout, &Path),
+    (copy, original, new): (&Layout, &Path, &Path),
     source: &str,
     db: &Db,
     sessions: &[Session],
@@ -369,6 +398,7 @@ fn adopt(
         let extras = Extras::read(db, &session.id, &copy.root, original);
         let turns = queue(turns, &extras, &Owned::Person);
         job.children.push(Job {
+            cwd: import::workplace(&turns, original, new),
             session: session.clone(),
             turns,
             attachments,
@@ -395,14 +425,13 @@ fn archived(mut item: Item, note: String) -> Item {
     item
 }
 
-/// 给人看的几句：几轮、跳过的摘要行、附件；人格映射不上的；只有展示转录的轮。
+/// 给人看的几句：几轮、附件；摘要写成了检查点的、跳过的；QQ 的会话只能看；人格映射不上的；只有展示转录的轮。
 fn note(counted: &Counted, unmapped: u64, words: &Sessions) -> Vec<String> {
-    let mut note = vec![(words.turns)(
-        counted.turns,
-        counted.attachments,
-        counted.summaries,
-    )];
+    let mut note = vec![(words.turns)(counted.turns, counted.attachments)];
     for (n, say) in [
+        (counted.checkpoints, words.checkpoints),
+        (counted.summaries, words.summaries),
+        (counted.venues, words.venues),
         (counted.children, words.children),
         (counted.present, words.present),
         (unmapped, words.unmapped),
@@ -411,6 +440,7 @@ fn note(counted: &Counted, unmapped: u64, words: &Sessions) -> Vec<String> {
         (counted.unknown, words.unknown),
         (counted.tool_blocks, words.tool_blocks),
         (counted.unplaced, words.unplaced),
+        (counted.unwritten, words.unwritten),
         (counted.questions, words.questions),
     ] {
         if n > 0 {

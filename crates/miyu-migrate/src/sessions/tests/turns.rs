@@ -160,12 +160,14 @@ fn attachments_follow_the_words() {
                 name: "猫.png".to_string(),
                 media_type: "image/png".to_string(),
                 size: Some((2, 3)),
+                path: None,
             },
             Media {
                 blob: format!("sha256:{}", "b".repeat(64)),
                 name: "a.pdf".to_string(),
                 media_type: "application/pdf".to_string(),
                 size: None,
+                path: None,
             },
         ],
     )]);
@@ -262,7 +264,7 @@ fn bridge_images_go_to_same_name_calls_in_order() {
     let attached = Attached {
         tools: HashMap::from([(
             ("turn_a".to_string(), "bridge_use_meme_1".to_string()),
-            vec![image(1), image(2)],
+            vec![Piece::Block(image(1)), Piece::Block(image(2))],
         )]),
         ..Attached::default()
     };

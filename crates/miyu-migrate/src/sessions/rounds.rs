@@ -39,6 +39,9 @@ pub struct Call {
     /// 结束（Unix 毫秒）。
     #[serde(default)]
     pub finished_ms: Option<u64>,
+    /// 派子代理的那次调用开出来的会话（旧编号）。
+    #[serde(default)]
+    pub child_session_id: Option<String>,
     /// 结果来过没有（照转录拼时用）。
     #[serde(skip)]
     pub answered: bool,

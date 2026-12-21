@@ -18,8 +18,14 @@ pub struct Sessions {
     pub no_stage: fn(&str) -> String,
     /// 被挤出上下文的库几个读不了、哪几个。
     pub evicted_unreadable: fn(usize, &str) -> String,
-    /// 几轮、几个附件、几条摘要行。
-    pub turns: fn(u64, u64, u64) -> String,
+    /// 几轮、几个附件。
+    pub turns: fn(u64, u64) -> String,
+    /// 几个会话的最新一份摘要写成了压缩检查点。
+    pub checkpoints: fn(u64) -> String,
+    /// 几条摘要行没导：作废的、空的、QQ 会话的。
+    pub summaries: fn(u64) -> String,
+    /// QQ 的会话几个：只能看。
+    pub venues: fn(u64) -> String,
     /// 子代理会话几个。
     pub children: fn(u64) -> String,
     /// 以前导过的几个。
@@ -36,6 +42,8 @@ pub struct Sessions {
     pub tool_blocks: fn(u64) -> String,
     /// 对不上调用的图、文件几样。
     pub unplaced: fn(u64) -> String,
+    /// 没写进会话目录的文件几个。
+    pub unwritten: fn(u64) -> String,
     /// 提问几次。
     pub questions: fn(u64) -> String,
 }
@@ -79,8 +87,17 @@ static SESSIONS_ZH: Sessions = Sessions {
     evicted_unreadable: |n, scopes| {
         format!("被挤出上下文的库有 {n} 个读不了（{scopes}），留在压缩包里。")
     },
-    turns: |turns, attachments, summaries| {
-        format!("{turns} 轮，{attachments} 个附件；摘要行 {summaries} 条不导（是派生的）。")
+    turns: |turns, attachments| format!("{turns} 轮，{attachments} 个附件。"),
+    checkpoints: |n| {
+        format!(
+            "{n} 个会话在旧版里压缩过：最新的那份摘要写成了新版的压缩检查点，摘要之前的轮照样可以翻看、搜索，但是不会再发给模型。"
+        )
+    },
+    summaries: |n| format!("另有 {n} 条摘要行没有导入：已经作废的，或者属于 QQ 的会话。"),
+    venues: |n| {
+        format!(
+            "QQ 的会话 {n} 个是只读存档，不能接着聊：迁移时借用的是本机会话的权限和记忆范围，不适合放到群聊和私聊里用；你在 QQ 里继续聊时，用的是新版自己的会话。"
+        )
     },
     children: |n| format!("子代理会话 {n} 个作子会话，和主会话一起导。"),
     present: |n| format!("其中 {n} 个会话以前就导过。"),
@@ -93,6 +110,9 @@ static SESSIONS_ZH: Sessions = Sessions {
         format!(
             "工具出的图、文件有 {n} 样对不上调用（那一轮的工具细节没有了，例如被挤出的轮），没接上，留在压缩包里。"
         )
+    },
+    unwritten: |n| {
+        format!("有 {n} 个附件、工具输出的文件或者工作目录没有写进新版的数据根，原件在压缩包里。")
     },
     questions: |n| format!("提问 {n} 次写成了 ask_user。"),
 };
@@ -112,9 +132,20 @@ static SESSIONS_EN: Sessions = Sessions {
             "{n} database(s) of turns pushed out of context could not be read ({scopes}); they stay in the archive."
         )
     },
-    turns: |turns, attachments, summaries| {
+    turns: |turns, attachments| format!("{turns} turn(s), {attachments} attachment(s)."),
+    checkpoints: |n| {
         format!(
-            "{turns} turn(s), {attachments} attachment(s); {summaries} summary row(s) not imported (they are derived)."
+            "{n} session(s) had been compacted by the old version: the latest summary became a compaction checkpoint, and the turns before it can still be read and searched but are no longer sent to the model."
+        )
+    },
+    summaries: |n| {
+        format!(
+            "{n} other summary row(s) were not imported: superseded ones, or ones from QQ sessions."
+        )
+    },
+    venues: |n| {
+        format!(
+            "{n} QQ session(s) are read-only archives and cannot be continued: they were imported with the permissions and memory scope of a local session, which do not suit group and private chats. When you go on chatting in QQ, the new version uses its own sessions."
         )
     },
     children: |n| {
@@ -143,6 +174,11 @@ static SESSIONS_EN: Sessions = Sessions {
     unplaced: |n| {
         format!(
             "{n} picture(s) or file(s) from tools did not match a call (the tool details of that turn are gone, for example in turns pushed out of context); they were not attached and stay in the archive."
+        )
+    },
+    unwritten: |n| {
+        format!(
+            "{n} attachment(s), tool output file(s) or working folder(s) could not be written into the new data root; the originals are in the archive."
         )
     },
     questions: |n| format!("{n} question(s) were written as ask_user."),
