@@ -1,4 +1,4 @@
-//! 会话迁进真核心（进程里起）：旧会话库里本机的会话导成存档，`session.list` 里是 `archived`，`view.page` 读得回字、工具、
+//! 会话迁进真核心（进程里起）：旧会话库里本机的会话导成能接着聊的，`view.page` 读得回字、工具、
 //! 附件；一次性的、成员的、绑了场所的、子代理的不导、报告里数出来；再跑一遍全是 `present`，什么都不多。旧 `dev` 的会话导成无人格的。
 
 #![allow(clippy::unwrap_used, reason = "测试：读坏了就该停")]
@@ -230,7 +230,7 @@ fn sessions_item(agent: &Value) -> Value {
 }
 
 #[test]
-fn local_sessions_become_archives_once() {
+fn local_sessions_come_in_once() {
     let fresh = fresh();
     let old = old_root();
     let mut core = connect(&fresh.root);
@@ -282,7 +282,7 @@ fn local_sessions_become_archives_once() {
         .find(|one| one["session"] == id.as_str())
         .unwrap_or_else(|| panic!("{listed}"))
         .clone();
-    assert_eq!(entry["archived"], true);
+    assert!(entry.get("archived").is_none(), "能接着聊：{entry}");
     assert_eq!(entry["title"], "看猫");
     assert_eq!(
         listed["sessions"].as_array().unwrap().len(),
@@ -341,8 +341,12 @@ fn local_sessions_become_archives_once() {
         .map(|event| event["body"]["summary"].clone())
         .collect();
     assert_eq!(summaries, vec![json!("summary_1 答")]);
-    let refused = core.call("session.send", json!({"session": id, "text": "还在吗"}));
-    assert_eq!(refused.unwrap_err().code, "archived");
+    assert!(note.contains("本机会话 2 个可以接着聊"), "{note}");
+    let group = ids::session_id(created, "home/owner/conversation.db", "sess_qq");
+    let group = fresh
+        .root
+        .session_dir(&miyu_kernel::id::SessionId::parse(&group).unwrap());
+    assert!(miyu_store::bundle::archived(&group), "群的仍然只能看");
 
     let second =
         agent(&run::run(&plan(&fresh, old.path(), "2026-11-04T08:00:01Z"), &mut core).unwrap());
@@ -352,7 +356,7 @@ fn local_sessions_become_archives_once() {
         item["note"]
             .as_str()
             .unwrap()
-            .contains("其中 4 个会话以前就导过"),
+            .contains("其中 4 个会话以前就迁移过"),
         "{item}"
     );
     let again = core.call("session.list", json!({})).unwrap();

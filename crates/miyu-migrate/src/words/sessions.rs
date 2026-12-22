@@ -24,8 +24,20 @@ pub struct Sessions {
     pub checkpoints: fn(u64) -> String,
     /// 几条摘要行没导：作废的、空的、QQ 会话的。
     pub summaries: fn(u64) -> String,
+    /// 本机会话几个：能接着聊。
+    pub ready: fn(u64) -> String,
+    /// 以前迁成只能看的几个，这一次转成了能接着聊的。
+    pub converted: fn(u64) -> String,
+    /// 这一次转的里面，几个没换到以前的工作目录，核心的代码。
+    pub unmoved: fn(u64, &str) -> String,
+    /// 核心太旧，几个还只能看。
+    pub too_old: fn(u64) -> String,
+    /// 核心没转成，几个还只能看，核心的代码。
+    pub stuck: fn(u64, &str) -> String,
     /// QQ 的会话几个：只能看。
     pub venues: fn(u64) -> String,
+    /// 在新版里删掉过、没有恢复的几个。
+    pub deleted: fn(u64) -> String,
     /// 子代理会话几个。
     pub children: fn(u64) -> String,
     /// 以前导过的几个。
@@ -94,14 +106,34 @@ static SESSIONS_ZH: Sessions = Sessions {
         )
     },
     summaries: |n| format!("另有 {n} 条摘要行没有导入：已经作废的，或者属于 QQ 的会话。"),
+    ready: |n| format!("本机会话 {n} 个可以接着聊：打开会话，直接发送消息即可。"),
+    converted: |n| {
+        format!("以前迁移的会话里，有 {n} 个当时只能查看，这一次转换成了可以接着聊的会话。")
+    },
+    unmoved: |n, codes| {
+        format!(
+            "有 {n} 个会话（包括子代理会话）没有换到以前使用的工作目录（{codes}）：如果会话没有记录过工作目录，接着聊时 AI 会在你的家目录里工作。你可以在会话里输入 `/workspace <路径>` 更换。"
+        )
+    },
+    too_old: |n| {
+        format!(
+            "本机会话 {n} 个目前只能查看和搜索，还不能接着聊：你的 Miyu 版本太旧，没有转换会话的功能。请升级 Miyu，然后重新运行一次迁移，这些会话就可以接着聊，内容不会重复导入。"
+        )
+    },
+    stuck: |n, codes| {
+        format!(
+            "本机会话 {n} 个没有转换成功（{codes}），目前只能查看和搜索，还不能接着聊。重新运行一次迁移会再次转换，内容不会重复导入。"
+        )
+    },
+    deleted: |n| format!("有 {n} 个会话以前迁移过，后来你在新版里删除了，这一次没有恢复。"),
     venues: |n| {
         format!(
             "QQ 的会话 {n} 个是只读存档，不能接着聊：迁移时借用的是本机会话的权限和记忆范围，不适合放到群聊和私聊里用；你在 QQ 里继续聊时，用的是新版自己的会话。"
         )
     },
     children: |n| format!("子代理会话 {n} 个作子会话，和主会话一起导。"),
-    present: |n| format!("其中 {n} 个会话以前就导过。"),
-    unmapped: |n| format!("{n} 个会话的人格没映射上，导成了无人格的存档。"),
+    present: |n| format!("其中 {n} 个会话以前就迁移过，这一次没有重复导入，内容保持原样。"),
+    unmapped: |n| format!("{n} 个会话的人格没映射上，导成了不使用人格的会话。"),
     replay_only: |n| format!("{n} 轮只有展示转录：工具照转录拼的，参数和输出被旧版截过。"),
     evicted: |n| format!("被挤出上下文的 {n} 轮拼回了原来的会话。"),
     unknown: |n| format!("群里 {n} 条话拆不出是谁说的，记成 qq:unknown。"),
@@ -143,6 +175,34 @@ static SESSIONS_EN: Sessions = Sessions {
             "{n} other summary row(s) were not imported: superseded ones, or ones from QQ sessions."
         )
     },
+    ready: |n| {
+        format!("{n} local session(s) can be continued: open the session and send a message.")
+    },
+    converted: |n| {
+        format!(
+            "{n} session(s) migrated earlier could only be viewed at that time; this run converted them so that you can continue them."
+        )
+    },
+    unmoved: |n, codes| {
+        format!(
+            "{n} session(s), subagent sessions included, could not be moved to the working directory used before ({codes}): if a session has no recorded working directory, the AI works in your home folder when you continue. Enter `/workspace <path>` in the session to change it."
+        )
+    },
+    too_old: |n| {
+        format!(
+            "{n} local session(s) can only be viewed and searched for now: your Miyu is too old to convert them into sessions you can continue. Upgrade Miyu and run the migration again; you can then continue them, and nothing is imported twice."
+        )
+    },
+    stuck: |n, codes| {
+        format!(
+            "{n} local session(s) could not be converted ({codes}) and can only be viewed and searched for now. Running the migration again tries once more, and nothing is imported twice."
+        )
+    },
+    deleted: |n| {
+        format!(
+            "{n} session(s) migrated earlier were deleted by you in the new version and were not restored."
+        )
+    },
     venues: |n| {
         format!(
             "{n} QQ session(s) are read-only archives and cannot be continued: they were imported with the permissions and memory scope of a local session, which do not suit group and private chats. When you go on chatting in QQ, the new version uses its own sessions."
@@ -153,10 +213,14 @@ static SESSIONS_EN: Sessions = Sessions {
             "{n} subagent session(s) imported as child sessions together with their main session."
         )
     },
-    present: |n| format!("{n} of the sessions had been imported before."),
+    present: |n| {
+        format!(
+            "{n} of the sessions had been migrated before; they were not imported again and their content is unchanged."
+        )
+    },
     unmapped: |n| {
         format!(
-            "{n} session(s) had an unmapped persona and were imported as archives with no persona."
+            "{n} session(s) had an unmapped persona and were imported as sessions with no persona."
         )
     },
     replay_only: |n| {

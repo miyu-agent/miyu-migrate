@@ -1,4 +1,5 @@
-//! 会话（细则第一节，施工 MG-3）：旧会话库里管理员的会话一个一个打成原始包、经 `session.import {archive: true}` 导成只读存档。
+//! 会话（细则第一节，施工 MG-3）：旧会话库里管理员的会话一个一个打成原始包、经 `session.import {archive: true}` 导进新版，本机的再
+//! 经 `session.unarchive` 转成能接着聊的（[`going_on`]，施工 MG-24）。
 //! 本机会话（MG-3 上）、QQ 场所会话（MG-3 中：私聊照原样，群的一轮照每行开头的号拆）；被挤出上下文的轮拼回原来的会话
 //! （[`evicted`]），原来的会话不在了的照人格归进一个兜底的本机存档。工具出的图、内嵌媒体、产物、溢出、提问、插话、只有展示转录的
 //! 轮、子代理会话（作子会话，和主会话一个包，MG-3 下）。一次性的 `ask`、成员的不迁，别的平台的整会话留在压缩包里，都在报告里
@@ -14,6 +15,7 @@ mod checkpoint;
 mod events;
 pub mod evicted;
 mod extras;
+mod going_on;
 pub mod group;
 pub mod ids;
 mod import;
@@ -24,7 +26,7 @@ mod said;
 mod snapshot;
 mod stage;
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 
 use miyu_client::places::DataRoot;
@@ -38,7 +40,8 @@ use crate::words::sessions::Sessions;
 
 pub use events::{Attached, Built, Child, Head, Local, Media, Piece, build};
 pub use extras::{Extras, For, Raw};
-pub use import::{Job, Owned};
+pub use going_on::Talk;
+pub use import::{Job, Owned, Placed};
 pub use old::{Attachment, Binding, Db, NEWEST, Session, Turn};
 pub use said::Who;
 pub use snapshot::{Snapshot, borrow};
@@ -57,8 +60,24 @@ pub struct Counted {
     pub summaries: u64,
     /// 最新的摘要写成的压缩检查点。
     pub checkpoints: u64,
+    /// 其中能接着聊的本机会话。
+    pub ready: u64,
+    /// 其中以前导成了只读存档、这一次转成能接着聊的。
+    pub converted: u64,
+    /// 这一次转的里面，没换到该在的目录的会话（连子会话）；核心的代码在 `unmoved_codes`。
+    pub unmoved: u64,
+    /// 没换成目录时核心的代码。
+    pub unmoved_codes: BTreeSet<String>,
+    /// 其中核心太旧、转不了的，现在是只读存档。
+    pub too_old: u64,
+    /// 其中核心没转成的，现在是只读存档；核心的代码在 `stuck_codes`。
+    pub stuck: u64,
+    /// 没转成时核心的代码。
+    pub stuck_codes: BTreeSet<String>,
     /// 其中 QQ 的场所会话：一直是只读存档。
     pub venues: u64,
+    /// 你在新版里删掉过、没有恢复的（不在 `sessions` 里）。
+    pub deleted: u64,
     /// 附件。
     pub attachments: u64,
     /// 只有展示转录、工具细节没导的轮。
@@ -107,7 +126,7 @@ pub fn migrate(
         format: words.format.to_string(),
         migrated: 0,
         skipped: Vec::new(),
-        target: Some("session.import (archive)".to_string()),
+        target: Some("session.import, session.unarchive".to_string()),
         note: None,
     };
     if !path.is_file() {
@@ -170,13 +189,33 @@ pub fn migrate(
             job,
             (&stage, &snapshot, persona.as_deref()),
         )? {
-            Ok((present, built)) => {
+            Ok(Placed {
+                before,
+                talk,
+                unmoved,
+                built,
+            }) => {
+                counted.unmoved += unmoved.len() as u64;
+                counted.unmoved_codes.extend(unmoved);
                 counted.sessions += 1;
-                counted.present += u64::from(present);
+                counted.present += u64::from(before);
+                match talk {
+                    Talk::Converted => {
+                        counted.ready += 1;
+                        counted.converted += u64::from(before);
+                    }
+                    Talk::Already => counted.ready += 1,
+                    Talk::ReadOnly => counted.venues += 1,
+                    Talk::TooOld => counted.too_old += 1,
+                    Talk::Stuck(code) => {
+                        counted.stuck += 1;
+                        counted.stuck_codes.insert(code);
+                    }
+                    Talk::NotOurs => {}
+                }
                 counted.turns += built.turns;
                 counted.summaries += built.summaries;
                 counted.checkpoints += built.checkpoints;
-                counted.venues += u64::from(job.venue != "local");
                 counted.attachments += built.attachments;
                 counted.replay_only += built.replay_only;
                 counted.evicted += built.evicted;
@@ -187,7 +226,10 @@ pub fn migrate(
                 counted.unwritten += built.unwritten;
                 counted.children += job.children.len() as u64;
             }
-            Err(why) => item.skipped.push(skip(&job.session.id, &why)),
+            Err(why) => {
+                counted.deleted += u64::from(why == "deleted");
+                item.skipped.push(skip(&job.session.id, &why));
+            }
         }
     }
     item.migrated = counted.sessions;
@@ -195,6 +237,14 @@ pub fn migrate(
         item.status = Status::Partial;
     }
     let mut text = note(&counted, unmapped, words);
+    if counted.stuck > 0 {
+        let codes: Vec<String> = counted.stuck_codes.iter().cloned().collect();
+        text.push((words.stuck)(counted.stuck, &language.list(&codes)));
+    }
+    if counted.unmoved > 0 {
+        let codes: Vec<String> = counted.unmoved_codes.iter().cloned().collect();
+        text.push((words.unmoved)(counted.unmoved, &language.list(&codes)));
+    }
     if !unreadable.is_empty() {
         text.push((words.evicted_unreadable)(
             unreadable.len(),
@@ -425,15 +475,19 @@ fn archived(mut item: Item, note: String) -> Item {
     item
 }
 
-/// 给人看的几句：几轮、附件；摘要写成了检查点的、跳过的；QQ 的会话只能看；人格映射不上的；只有展示转录的轮。
+/// 给人看的几句：几轮、附件；以前就导过的、能接着聊的、只能看的；摘要写成了检查点的、跳过的；人格映射不上的；只有展示转录的轮。
 fn note(counted: &Counted, unmapped: u64, words: &Sessions) -> Vec<String> {
     let mut note = vec![(words.turns)(counted.turns, counted.attachments)];
     for (n, say) in [
+        (counted.present, words.present),
+        (counted.converted, words.converted),
+        (counted.ready, words.ready),
+        (counted.too_old, words.too_old),
+        (counted.venues, words.venues),
+        (counted.deleted, words.deleted),
         (counted.checkpoints, words.checkpoints),
         (counted.summaries, words.summaries),
-        (counted.venues, words.venues),
         (counted.children, words.children),
-        (counted.present, words.present),
         (unmapped, words.unmapped),
         (counted.replay_only, words.replay_only),
         (counted.evicted, words.evicted),

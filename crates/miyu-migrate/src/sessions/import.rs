@@ -1,5 +1,6 @@
 //! 一个会话（连同它的子代理会话）：附件、工具的附带放进暂存、拼事件、打成一个包、`session.import {archive: true}`（细则第一节第
-//! 4、14、15 条）。本机会话导进去以后，附件、工具输出的全文和产物落成会话附件目录里的文件，默认工作区建好（施工 MG-24）。
+//! 4、14、15 条）。本机会话导进去以后，附件、工具输出的全文和产物落成会话附件目录里的文件，默认工作区建好，再转成能接着聊的
+//! （[`going_on`]，施工 MG-24）。以前导过、那时写法不一样的（核心回 `session_exists`）留着原来的日志，照样转。
 
 use std::collections::HashMap;
 use std::fs;
@@ -15,6 +16,7 @@ use crate::layout::Layout;
 
 use super::events::{Attached, Built, Child, Head, Local, Media, Piece, build};
 use super::extras::{Extras, For, Raw};
+use super::going_on::{self, Owner, Talk};
 use super::ids;
 use super::kept::Kept;
 use super::old::{Attachment, Session, Turn};
@@ -86,20 +88,32 @@ pub fn id_of(session: &Session, source: &str) -> String {
     ids::session_id(created, source, &session.id)
 }
 
-/// 导一个会话和它的子会话。交回（早就在的吗、拼了什么，子会话的条数加在一起）；迁不成的交回为什么（一个短词，不带内容），
-/// 连接断了的交回 [`Said`]。
+/// 导进去的一个会话。
+pub struct Placed {
+    /// 以前就导过。
+    pub before: bool,
+    /// 现在能不能接着聊。
+    pub talk: Talk,
+    /// 以前导的、这一次转的，没换到该在的目录：一个会话（主会话或者子会话）一条核心的代码。
+    pub unmoved: Vec<String>,
+    /// 拼了什么，子会话的条数加在一起。
+    pub built: Built,
+}
+
+/// 导一个会话和它的子会话，能接着聊的转成能接着聊的。迁不成的交回为什么（一个短词，不带内容），连接断了的交回 [`Said`]。
 pub fn one(
     core: &mut dyn Core,
     (root, copy): (&DataRoot, &Layout),
     job: &Job,
     (stage, snapshot, persona): (&Stage, &Snapshot, Option<&str>),
-) -> Result<Result<(bool, Built), String>, Said> {
+) -> Result<Result<Placed, String>, Said> {
     if stage.put(&snapshot.bytes).is_err() {
         return Ok(Err("stage".to_string()));
     }
     let mut sessions = Vec::new();
     let mut total = Built::default();
     let mut files = Vec::new();
+    let mut places = HashMap::new();
     let numbers = numbers(job);
     // 场所会话只看不聊，照旧写：附件只放 blob 库，开头写死。
     let here = job.venue == "local";
@@ -110,12 +124,11 @@ pub fn one(
         let mut kept = here.then(|| Kept::new(root, &one.id())).flatten();
         let attached = attach(copy, stage, one, kept.as_mut());
         files.extend(kept);
+        let place = one.cwd.clone().or_else(|| job.cwd.clone());
+        places.insert(one.id(), place.clone());
         let local = here.then(|| Local {
             opened: snapshot.created.clone(),
-            cwd: one
-                .cwd
-                .clone()
-                .or_else(|| job.cwd.clone())
+            cwd: place
                 .or_else(|| own.as_ref().map(|own| own.to_string_lossy().into_owned()))
                 .unwrap_or_default(),
             workspace_from: one.parent.is_some().then(|| job.id()),
@@ -149,27 +162,61 @@ pub fn one(
         Err(_) => return Ok(Err("bundle".to_string())),
     };
     let path = std::path::absolute(&bundle).unwrap_or(bundle);
-    let imported = match core.call(
+    let id = job.id();
+    let before = match core.call(
         "session.import",
         json!({"path": path.display().to_string(), "archive": true}),
     ) {
-        Ok(imported) => imported,
-        Err(said) if matches!(said.code.as_str(), "io" | "disconnected" | "no_answer") => {
-            return Err(said);
+        Ok(imported) => {
+            // 会话目录这时才有。写不进的不算没导成：字、调用都在，数出来写进报告。
+            total.unwritten = files.iter().map(|kept| kept.write(stage)).sum();
+            if here && let Some(own) = &own {
+                // 新会话的默认工作区是造会话时建的；没有它，接着聊时命令没有地方跑。
+                total.unwritten += u64::from(fs::create_dir_all(own).is_err());
+            }
+            imported["present"]
+                .as_array()
+                .is_some_and(|list| list.iter().any(|one| one == id.as_str()))
         }
+        Err(said) if going_on::fatal(&said) => return Err(said),
+        // 以前导过，日志和这一次拼的不一样：迁移程序的写法、核心的策略快照后来变了，旧版里后来又说了话。留着原来的。
+        Err(said) if said.code == "session_exists" => match going_on::owner(root, &id) {
+            Owner::Ours => {
+                total = Built {
+                    turns: total.turns,
+                    attachments: total.attachments,
+                    ..Built::default()
+                };
+                true
+            }
+            // 你在新版里删掉的（回收处里那一份和这一次拼的对不上），不恢复。
+            Owner::Gone => return Ok(Err("deleted".to_string())),
+            Owner::Other => return Ok(Err(format!("import-{}", said.code))),
+        },
         Err(said) => return Ok(Err(format!("import-{}", said.code))),
     };
-    // 会话目录这时才有。写不进的不算没导成：字、调用都在，数出来写进报告。
-    total.unwritten = files.iter().map(|kept| kept.write(stage)).sum();
-    if here && let Some(own) = own {
-        // 新会话的默认工作区是造会话时建的；没有它，接着聊时命令没有地方跑。
-        total.unwritten += u64::from(fs::create_dir_all(own).is_err());
-    }
-    let id = job.id();
-    let present = imported["present"]
-        .as_array()
-        .is_some_and(|list| list.iter().any(|one| one == id.as_str()));
-    Ok(Ok((present, total)))
+    let mut unmoved = Vec::new();
+    let talk = match here {
+        true => {
+            let ids: Vec<String> = sessions.into_iter().map(|(id, _)| id).collect();
+            let went = going_on::go_on(core, root, &ids)?;
+            // 这一次才导的，日志第一条就写着目录。
+            if before && let Some(own) = &own {
+                for id in &went.converted {
+                    let cwd = places.get(id).and_then(Option::as_deref);
+                    unmoved.extend(going_on::settle(core, id, cwd, own)?.err());
+                }
+            }
+            went.talk
+        }
+        false => Talk::ReadOnly,
+    };
+    Ok(Ok(Placed {
+        before,
+        talk,
+        unmoved,
+        built: total,
+    }))
 }
 
 /// 这个包里每个子代理会话（旧编号）的任务编号：同新版的写法，主会话派的是 `j1`、`j2`，`j1` 派的是 `j1.1`。

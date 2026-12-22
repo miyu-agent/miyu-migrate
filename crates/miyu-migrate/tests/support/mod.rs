@@ -4,6 +4,8 @@
 #![allow(dead_code, reason = "几个测试程序各用其中一部分")]
 #![allow(clippy::unwrap_used, reason = "测试：起不来就该停")]
 
+pub mod compacted;
+
 use std::path::Path;
 use std::sync::Arc;
 
@@ -45,6 +47,9 @@ pub fn fresh_with(parent: &Path, script: Script) -> Fresh {
     let root = DataRoot::locate(&env).unwrap();
     root.prepare().unwrap();
     miyu_session::testkit::install_sample_persona(&root);
+    // 真核心都知道家目录：没有它 `~` 换不成真实位置，核心退到别处去，和平常不一样。
+    let home = dir.path().join("home");
+    std::fs::create_dir(&home).unwrap();
     // 监听要在运行时里绑：核心整个在自己的线程、自己的运行时里起，绑好了才交回。
     let (ready, bound) = std::sync::mpsc::channel();
     let serving = root.clone();
@@ -74,7 +79,7 @@ pub fn fresh_with(parent: &Path, script: Script) -> Fresh {
                     resources,
                     Arc::new(script),
                     miyu_tool::Catalog::default(),
-                    None,
+                    Some(home),
                     opened.token.clone(),
                 )
                 .with_config(config)

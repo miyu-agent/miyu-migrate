@@ -2,10 +2,12 @@
 # 给人看的字，不发给模型。
 
 [package]
-version = "0.1.4"
+version = "0.1.5"
 targets = ["linux-x86_64", "macos-aarch64", "windows-x86_64"]
+# 最低要的核心（施工 MG-24）：本机会话导进去以后要转成能接着聊的，`session.unarchive` 从这一版起才有。
+miyu = "2026.12.5"
 name = { en = "Migrate from Old Miyu", zh = "从旧版 Miyu 迁过来", ja = "旧版 Miyu からの移行" }
-summary = { en = "Move sessions, memories, settings and files from Miyu 0.7 into this version", zh = "把旧版 Miyu（0.7）的会话、记忆、设置和文件迁进这一版", ja = "Miyu 0.7 の会話・記憶・設定・ファイルをこのバージョンへ移す" }
+summary = { en = "Move sessions, memories, settings and files from Miyu 0.7 into this version, and go on with your old sessions", zh = "把旧版 Miyu（0.7）的会话、记忆、设置和文件迁进这一版，以前的会话可以接着聊", ja = "Miyu 0.7 の会話・記憶・設定・ファイルをこのバージョンへ移し、以前の会話を続けられるようにする" }
 icon = "archive-restore"
 author = "miyu-agent"
 upstream = "https://github.com/miyu-agent/miyu-migrate"

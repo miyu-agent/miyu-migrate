@@ -1,5 +1,5 @@
 //! 策略快照（细则第一节第 8 条）：快照缺了核心的必要格就读不回来，不手写。每个新人格经协议建一个临时会话，读它第一条
-//! `session.created` 的 `policy`，从数据根的 blob 库取出快照的字节，再删掉临时会话。同一个人格的会话共用这一份；快照里的
+//! `session.created` 的 `policy`，从数据根的 blob 库取出快照的字节，再删掉临时会话，连它在回收处里的那一份一起清掉。同一个人格的会话共用这一份；快照里的
 //! `persona` 决定导进来以后进哪个人格的回合库。
 //!
 //! 那一条 `session.created` 的正文也一起带出来（施工 MG-24）：本机会话的权限、起不起标题这些照它抄，和你现在新开一个会话一样。
@@ -40,8 +40,12 @@ pub fn borrow(
     )?;
     let id = created["session"].as_str().unwrap_or_default().to_string();
     let read = read_policy(root, &id);
-    // 删掉临时会话：删不掉的只是回收处多一个空会话，不挡迁移。
     let deleted = core.call("session.delete", json!({"session": id}));
+    // 删了的先进回收处，你在那里会看见一个空会话。只清自己造的这一个编号，回收处里别的都是你的（`trash.clear` 绝不调）。核心太旧
+    // 没有这个方法的、清不掉的留着，核心过几天自己清，不挡迁移。
+    if deleted.is_ok() {
+        drop(core.call("trash.purge", json!({"session": id})));
+    }
     let snapshot = read?;
     deleted?;
     Ok(snapshot)

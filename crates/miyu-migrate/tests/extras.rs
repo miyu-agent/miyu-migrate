@@ -261,5 +261,5 @@ fn tool_extras_questions_queued_replays_and_children_come_along() {
         .as_str()
         .unwrap()
         .to_string();
-    assert!(note.contains("其中 1 个会话以前就导过"), "{note}");
+    assert!(note.contains("其中 1 个会话以前就迁移过"), "{note}");
 }
