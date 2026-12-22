@@ -74,13 +74,20 @@ pub fn owner(root: &DataRoot, id: &str) -> Owner {
     }
 }
 
+/// 会话 `id` 在新版的回收处里。
+pub fn trashed(root: &DataRoot, id: &str) -> bool {
+    SessionId::parse(id)
+        .is_ok_and(|session| root.trashed_sessions().join(session.as_str()).is_dir())
+}
+
 /// 会话 `id` 现在是只读存档。
 fn archived(root: &DataRoot, id: &str) -> bool {
     SessionId::parse(id).is_ok_and(|session| bundle::archived(&root.session_dir(&session)))
 }
 
 /// 把一个包里的几个会话（主会话在头一个，后面是它的子代理会话）转成能接着聊的，交回主会话现在能不能接着聊。核心转主会话时连子会话
-/// 一起转；主会话早就转过、子会话还是存档的（例如这一次才补导进去的），子会话自己再转。不是存档的不问核心。
+/// 一起转；主会话早就转过、子会话还是存档的（例如这一次才补回来的，[`super::children`]），子会话自己再转，不算主会话这一次转的。不是存档的
+/// 不问核心。
 ///
 /// # Errors
 ///
@@ -90,18 +97,16 @@ pub fn go_on(core: &mut dyn Core, root: &DataRoot, ids: &[String]) -> Result<Tal
         return Ok(Talk::NotOurs);
     }
     let mut talk = Talk::Already;
-    for id in ids {
+    for (n, id) in ids.iter().enumerate() {
         if !archived(root, id) || owner(root, id) != Owner::Ours {
             continue;
         }
-        talk = match core.call("session.unarchive", json!({"session": id})) {
-            Ok(_) => Talk::Converted,
+        match core.call("session.unarchive", json!({"session": id})) {
+            Ok(_) if n == 0 => talk = Talk::Converted,
+            Ok(_) => {}
             Err(said) if fatal(&said) => return Err(said),
-            Err(said) if said.code == "unknown_method" => Talk::TooOld,
-            Err(said) => Talk::Stuck(said.code),
-        };
-        if talk != Talk::Converted {
-            break;
+            Err(said) if said.code == "unknown_method" => return Ok(Talk::TooOld),
+            Err(said) => return Ok(Talk::Stuck(said.code)),
         }
     }
     Ok(talk)

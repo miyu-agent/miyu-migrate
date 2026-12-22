@@ -1,7 +1,7 @@
 //! 一个会话（连同它的子代理会话）：附件、工具的附带放进暂存、拼事件、打成一个包、`session.import {archive: true}`（细则第一节第
 //! 4、14、15 条）。本机会话导进去以后，附件、工具输出的全文和产物落成会话附件目录里的文件，默认工作区建好，再转成能接着聊的
 //! （[`going_on`]，施工 MG-24）。以前导过、那时写法不一样的（核心回 `session_exists`）留着原来的日志，照样转；日志里没有工作目录的换到旧版
-//! 最后干活的目录（施工 MG-25）。
+//! 最后干活的目录（施工 MG-25）；子代理会话不在了的补回来（[`children`]，施工 MG-26）。你在新版里删掉了主会话的，整组都不导、不恢复。
 
 use std::collections::HashMap;
 use std::fs;
@@ -15,6 +15,7 @@ use miyu_kernel::id::SessionId;
 use crate::core::{Core, Said};
 use crate::layout::Layout;
 
+use super::children::{self, Children};
 use super::events::{Attached, Built, Child, Head, Local, Media, Piece, build};
 use super::extras::{Extras, For, Raw};
 use super::going_on::{self, Owner, Talk};
@@ -97,6 +98,8 @@ pub struct Placed {
     pub talk: Talk,
     /// 以前导的、日志里没有工作目录的，这一次没换到该在的目录：一个会话（主会话或者子会话）一条核心的代码。
     pub unmoved: Vec<String>,
+    /// 子代理会话各是怎么样的。
+    pub children: Children,
     /// 拼了什么，子会话的条数加在一起。
     pub built: Built,
 }
@@ -108,23 +111,31 @@ pub fn one(
     job: &Job,
     (stage, snapshot, persona): (&Stage, &Snapshot, Option<&str>),
 ) -> Result<Result<Placed, String>, Said> {
+    let id = job.id();
+    // 你在新版里删掉的，还在回收处里：连它的子代理会话都不恢复。先看好，不问核心：回收处里那一份和这一次拼的一样的，`session.import` 会把
+    // 整组导回来。
+    if going_on::owner(root, &id) == Owner::Gone && going_on::trashed(root, &id) {
+        return Ok(Err("deleted".to_string()));
+    }
     if stage.put(&snapshot.bytes).is_err() {
         return Ok(Err("stage".to_string()));
     }
     let mut sessions = Vec::new();
     let mut total = Built::default();
+    // 照 `sessions` 的先后，一个会话一格。
     let mut files = Vec::new();
+    let mut parents = Vec::new();
     let mut places = HashMap::new();
     let numbers = numbers(job);
     // 场所会话只看不聊，照旧写：附件只放 blob 库，开头写死。
     let here = job.venue == "local";
-    let own = SessionId::parse(&job.id())
+    let own = SessionId::parse(&id)
         .ok()
         .map(|id| root.session_workspace(&id));
     for one in std::iter::once(job).chain(job.children.iter()) {
         let mut kept = here.then(|| Kept::new(root, &one.id())).flatten();
         let attached = attach(copy, stage, one, kept.as_mut());
-        files.extend(kept);
+        files.push(kept);
         let place = one.cwd.clone().or_else(|| job.cwd.clone());
         places.insert(one.id(), place.clone());
         let local = here.then(|| Local {
@@ -132,9 +143,9 @@ pub fn one(
             cwd: place
                 .or_else(|| own.as_ref().map(|own| own.to_string_lossy().into_owned()))
                 .unwrap_or_default(),
-            workspace_from: one.parent.is_some().then(|| job.id()),
+            workspace_from: one.parent.is_some().then(|| id.clone()),
             job: numbers.get(one.session.id.as_str()).cloned(),
-            children: children(job, &one.session.id, &numbers),
+            children: tasks(job, &one.session.id, &numbers),
         });
         let parent = one
             .parent
@@ -153,6 +164,7 @@ pub fn one(
         built.unplaced = (raws as u64).saturating_sub(built.tool_blocks);
         add(&mut total, &built);
         sessions.push((one.id(), built.events));
+        parents.push(parent);
     }
     let exported = ids::parse(&job.session.updated_at)
         .map_or_else(|| ids::at(jiff::Timestamp::UNIX_EPOCH), ids::at);
@@ -163,21 +175,23 @@ pub fn one(
         Err(_) => return Ok(Err("bundle".to_string())),
     };
     let path = std::path::absolute(&bundle).unwrap_or(bundle);
-    let id = job.id();
-    let before = match core.call(
+    let (before, added) = match core.call(
         "session.import",
         json!({"path": path.display().to_string(), "archive": true}),
     ) {
         Ok(imported) => {
             // 会话目录这时才有。写不进的不算没导成：字、调用都在，数出来写进报告。
-            total.unwritten = files.iter().map(|kept| kept.write(stage)).sum();
+            total.unwritten = files.iter().flatten().map(|kept| kept.write(stage)).sum();
             if here && let Some(own) = &own {
                 // 新会话的默认工作区是造会话时建的；没有它，接着聊时命令没有地方跑。
                 total.unwritten += u64::from(fs::create_dir_all(own).is_err());
             }
-            imported["present"]
-                .as_array()
-                .is_some_and(|list| list.iter().any(|one| one == id.as_str()))
+            let listed = |key: &str| {
+                let ids = imported[key].as_array().into_iter().flatten();
+                let ids = ids.filter_map(|id| id.as_str().map(str::to_string));
+                ids.collect::<Vec<String>>()
+            };
+            (listed("present").contains(&id), listed("sessions"))
         }
         Err(said) if going_on::fatal(&said) => return Err(said),
         // 以前导过，日志和这一次拼的不一样：迁移程序的写法、核心的策略快照后来变了，旧版里后来又说了话。留着原来的。
@@ -188,18 +202,38 @@ pub fn one(
                     attachments: total.attachments,
                     ..Built::default()
                 };
-                true
+                (true, Vec::new())
             }
-            // 你在新版里删掉的（回收处里那一份和这一次拼的对不上），不恢复。
+            // 主会话在回收处里也没有了，它的一个子会话还在那里、和这一次拼的对不上：也是你删掉的。
             Owner::Gone => return Ok(Err("deleted".to_string())),
             Owner::Other => return Ok(Err(format!("import-{}", said.code))),
         },
         Err(said) => return Ok(Err(format!("import-{}", said.code))),
     };
+    let ids: Vec<String> = sessions.iter().map(|(id, _)| id.clone()).collect();
+    // 主会话没有父会话，不在里面。
+    let kids = sessions.into_iter().zip(files).zip(parents);
+    let kids = kids.filter_map(|(((id, events), kept), parent)| {
+        let (parent, depth) = parent?;
+        Some(children::Child {
+            id,
+            parent,
+            depth,
+            events,
+            kept,
+        })
+    });
+    let children = children::settle(
+        core,
+        root,
+        (stage, &exported),
+        (before, &added),
+        kids.collect(),
+    )?;
+    total.unwritten += children.unwritten;
     let mut unmoved = Vec::new();
     let talk = match here {
         true => {
-            let ids: Vec<String> = sessions.into_iter().map(|(id, _)| id).collect();
             let talk = going_on::go_on(core, root, &ids)?;
             // 这一次才导的不用看：日志第一条就写着目录。
             if before
@@ -219,6 +253,7 @@ pub fn one(
         before,
         talk,
         unmoved,
+        children,
         built: total,
     }))
 }
@@ -251,7 +286,7 @@ fn spawned<'a>(job: &'a Job, parent: &'a str) -> impl Iterator<Item = &'a Job> {
 }
 
 /// `parent`（旧编号）直接派的，写成任务要的几样。
-fn children(job: &Job, parent: &str, numbers: &HashMap<&str, String>) -> Vec<Child> {
+fn tasks(job: &Job, parent: &str, numbers: &HashMap<&str, String>) -> Vec<Child> {
     spawned(job, parent)
         .filter_map(|child| {
             let name = child.session.name.trim();

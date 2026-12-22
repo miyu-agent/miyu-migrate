@@ -9,9 +9,12 @@
 //!
 //! 本机会话的日志写成接得下去的样子（施工 MG-24）：旧版最新的那份摘要写成压缩检查点（[`checkpoint`]），接着聊时的上下文同旧版当时的；
 //! QQ 的场所会话一直是只读存档。
+//!
+//! 重跑时主会话还在、子代理会话却不在了的（旧版本的核心误移进了回收处），补回来（[`children`]，施工 MG-26）。
 
 mod calls;
 mod checkpoint;
+mod children;
 mod events;
 pub mod evicted;
 mod extras;
@@ -38,6 +41,7 @@ use crate::report::{Item, Skip, Status};
 use crate::words::Language;
 use crate::words::sessions::Sessions;
 
+pub use children::Children;
 pub use events::{Attached, Built, Child, Head, Local, Media, Piece, build};
 pub use extras::{Extras, For, Raw};
 pub use going_on::Talk;
@@ -90,8 +94,18 @@ pub struct Counted {
     pub tool_blocks: u64,
     /// 提问。
     pub questions: u64,
-    /// 作子会话导进去的子代理会话。
+    /// 和主会话一起、头一次作子会话导进去的子代理会话。
     pub children: u64,
+    /// 以前就作子会话迁移过、还在的子代理会话。
+    pub children_before: u64,
+    /// 以前被误移进回收处、这一次恢复的子代理会话。
+    pub restored: u64,
+    /// 主会话还在、自己不在了，这一次重新导入的子代理会话。
+    pub reimported: u64,
+    /// 不在了、这一次没有补回来的子代理会话；核心的代码在 `lost_codes`。
+    pub lost: u64,
+    /// 没有补回来时核心的代码。
+    pub lost_codes: BTreeSet<String>,
     /// 工具的附带对不上调用、没接上的。
     pub unplaced: u64,
     /// 没写成的文件、没建成的工作区。
@@ -193,6 +207,7 @@ pub fn migrate(
                 before,
                 talk,
                 unmoved,
+                children,
                 built,
             }) => {
                 counted.unmoved += unmoved.len() as u64;
@@ -224,7 +239,12 @@ pub fn migrate(
                 counted.questions += built.questions;
                 counted.unplaced += built.unplaced;
                 counted.unwritten += built.unwritten;
-                counted.children += job.children.len() as u64;
+                counted.children += children.together;
+                counted.children_before += children.before;
+                counted.restored += children.restored;
+                counted.reimported += children.reimported;
+                counted.lost += children.lost.len() as u64;
+                counted.lost_codes.extend(children.lost);
             }
             Err(why) => {
                 counted.deleted += u64::from(why == "deleted");
@@ -244,6 +264,10 @@ pub fn migrate(
     if counted.unmoved > 0 {
         let codes: Vec<String> = counted.unmoved_codes.iter().cloned().collect();
         text.push((words.unmoved)(counted.unmoved, &language.list(&codes)));
+    }
+    if counted.lost > 0 {
+        let codes: Vec<String> = counted.lost_codes.iter().cloned().collect();
+        text.push((words.lost)(counted.lost, &language.list(&codes)));
     }
     if !unreadable.is_empty() {
         text.push((words.evicted_unreadable)(
@@ -488,6 +512,9 @@ fn note(counted: &Counted, unmapped: u64, words: &Sessions) -> Vec<String> {
         (counted.checkpoints, words.checkpoints),
         (counted.summaries, words.summaries),
         (counted.children, words.children),
+        (counted.children_before, words.children_before),
+        (counted.restored, words.restored),
+        (counted.reimported, words.reimported),
         (unmapped, words.unmapped),
         (counted.replay_only, words.replay_only),
         (counted.evicted, words.evicted),

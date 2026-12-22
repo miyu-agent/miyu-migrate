@@ -14,7 +14,7 @@ use miyu_session::testkit::Script;
 use super::{Fresh, logged, png};
 
 /// 几个会话的创建时刻。
-const AT: &str = "2026-09-25T07:00:00+00:00";
+pub const AT: &str = "2026-09-25T07:00:00+00:00";
 
 /// 一轮：编号、会话、序号、第几分钟说的、压进摘要了没有、是不是摘要行、回复、工具流。
 struct Row<'a> {

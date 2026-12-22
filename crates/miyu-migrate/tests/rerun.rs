@@ -1,7 +1,8 @@
 //! 重新跑一次迁移（施工 MG-24 下），真核心、假模型：0.1.4 迁成只读存档的本机会话转成能接着聊的，日志不改、不多出一份，子代理会话还在；
 //! QQ 的会话仍然只能看；再跑一遍什么都不变。日志里没有工作目录的换到旧版最后干活的目录，重跑以前就转过、说过话的（施工 MG-25）、转到
 //! 一半断线的也换，你自己换过的、日志坏了的不碰；旧的对话不会再抽取成记忆。核心太旧、没转成的照旧迁完，升级以后重跑再转；你删掉的不恢复，
-//! 不是迁移程序导的不碰；借快照的临时会话不留在回收处。
+//! 不是迁移程序导的不碰；借快照的临时会话不留在回收处。被旧版本的核心误移进回收处的子代理会话恢复，回收处里也没有了的重新导入
+//! （施工 MG-26）。
 //!
 //! `fixtures/0.1.4/` 里的两个包是发出去的 0.1.4 拿 [`old_root`] 那个旧库真打出来的：`local.miyu` 是本机会话和它的两个子代理会话，
 //! `qq.miyu` 是群会话。
@@ -13,14 +14,16 @@ mod support;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 
 use miyu_kernel::id::SessionId;
 use miyu_migrate::core::{Core, Live, Said};
+use miyu_migrate::sessions::{Attached, Head, Session, Stage, Turn, Who, borrow, build};
 use miyu_session::testkit::{Play, Script};
 use miyu_store::bundle;
 use support::compacted::{
-    id, migrate, migrate_at, old_root, say, shown, told, try_migrate_at, wait,
+    AT, id, migrate, migrate_at, old_root, say, shown, told, try_migrate_at, wait,
 };
 use support::{Fresh, connect, fresh, fresh_with, logged};
 
@@ -65,6 +68,40 @@ impl Core for Moving {
             self.1.push(params["session"].as_str().unwrap().to_string());
         }
         self.0.call(method, params)
+    }
+}
+
+/// 照常连着，照先后记下会话、回收处的每一次调用：方法，和说的是哪个会话（旧编号；不是旧库里的写 `-`）。
+struct Asked(Live, Vec<String>);
+
+impl Core for Asked {
+    fn call(&mut self, method: &str, params: Value) -> Result<Value, Said> {
+        if method.starts_with("session.") || method.starts_with("trash.") {
+            // 包的文件名是它的主会话。
+            let about = match method {
+                "session.import" => Path::new(params["path"].as_str().unwrap())
+                    .file_stem()
+                    .and_then(|name| name.to_str()),
+                _ => params["session"].as_str(),
+            };
+            let mut known = LOCAL
+                .iter()
+                .chain(&["sess_grand", "sess_qq", "sess_qq_kid"]);
+            let old = known.find(|old| Some(id(old).as_str()) == about);
+            self.1.push(format!("{method} {}", old.unwrap_or(&"-")));
+        }
+        self.0.call(method, params)
+    }
+}
+
+impl Asked {
+    /// 记下的里面方法是 `method` 的，说的哪几个会话。
+    fn about(&self, method: &str) -> Vec<&str> {
+        let calls = self.1.iter().filter_map(|call| call.split_once(' '));
+        calls
+            .filter(|call| call.0 == method)
+            .map(|call| call.1)
+            .collect()
     }
 }
 
@@ -683,5 +720,518 @@ fn only_what_you_say_after_the_conversion_becomes_memories() {
         for old in ["turn_0 说", "turn_3 说", "五答"] {
             assert_eq!(sent.contains(old), !converted, "{converted} {old}：{sent}");
         }
+    }
+}
+
+/// 旧库 `old` 里再添一个子代理会话 `kid`，是 `parent` 派的，照 0.1.4 的写法（没有工作目录，父会话的日志里没有记下它）导成存档。读旧库照编号
+/// 排，`sess_grand` 比它的父会话 `sess_kid` 先读到。
+fn another_kid(
+    fresh: &Fresh,
+    core: &mut dyn Core,
+    (old, work): (&Path, &Path),
+    (kid, parent, depth): (&str, &str, u32),
+) {
+    let db = Connection::open(old.join("home/owner/conversation.db")).unwrap();
+    db.execute(
+        "INSERT INTO sessions VALUES (?1, '', '', 'subagent', ?2, ?3, ?3, '', ?4)",
+        params![kid, parent, AT, depth],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO turns VALUES (?1, ?2, 1, ?3, ?3, ?4, '答', 'completed', 0, 0, NULL, ?5)",
+        params![
+            format!("turn_{kid}"),
+            kid,
+            format!("{kid} 说"),
+            AT,
+            work.to_str()
+        ],
+    )
+    .unwrap();
+    let snapshot = borrow(core, &fresh.root, None).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let stage = Stage::new(dir.path()).unwrap();
+    stage.put(&snapshot.bytes).unwrap();
+    let above = id(parent);
+    let head = Head {
+        venue: "local",
+        policy: &snapshot.hash,
+        persona: None,
+        who: Who::Person,
+        parent: Some((&above, depth.into())),
+        local: None,
+    };
+    let session = Session {
+        id: kid.to_string(),
+        persona: String::new(),
+        name: String::new(),
+        kind: "subagent".to_string(),
+        owner: String::new(),
+        parent: Some(parent.to_string()),
+        depth: depth.into(),
+        created_at: AT.to_string(),
+        updated_at: AT.to_string(),
+    };
+    let turn = Turn {
+        id: format!("turn_{kid}"),
+        seq: 1,
+        user_content: format!("{kid} 说"),
+        user_timestamp: AT.to_string(),
+        assistant_content: "答".to_string(),
+        status: "completed".to_string(),
+        ..Turn::default()
+    };
+    let built = build(&head, &session, &[turn], &Attached::default());
+    let path = stage
+        .bundle(&id(kid), &built.events, "2026-11-04T08:00:00.000Z")
+        .unwrap();
+    core.call("session.import", json!({"path": path, "archive": true}))
+        .unwrap();
+}
+
+/// 你单独删掉会话 `old`（它派的一起）。旧版本的核心误收子代理会话，留下的样子和这一样。
+fn delete(core: &mut dyn Core, old: &str) {
+    core.call("session.delete", json!({"session": id(old)}))
+        .unwrap();
+}
+
+/// 回收处里满 7 天、删掉了：会话 `old` 连它派的。
+fn purge(core: &mut dyn Core, old: &str) {
+    core.call("trash.purge", json!({"session": id(old)}))
+        .unwrap();
+}
+
+/// 回收处里每一个会话的编号（连一组里的子会话），照编号排。
+fn in_trash(fresh: &Fresh) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(fresh.root.trashed_sessions()) else {
+        return Vec::new();
+    };
+    let names = entries.map(|entry| entry.unwrap().file_name().into_string().unwrap());
+    let mut names: Vec<String> = names.collect();
+    names.sort();
+    names
+}
+
+/// 会话 `old` 的日志的字节。
+fn bytes(fresh: &Fresh, old: &str) -> Vec<u8> {
+    let all = everything(fresh);
+    let found = all.into_iter().find(|one| one.0 == id(old));
+    found.unwrap_or_else(|| panic!("{old} 不在了")).1
+}
+
+/// 本机的四个：[`LOCAL`]，和 `sess_kid` 派的孙会话。
+const FAMILY: [(&str, Option<&str>); 4] = [
+    ("sess_main", None),
+    ("sess_kid", Some("sess_main")),
+    ("sess_kid2", Some("sess_main")),
+    ("sess_grand", Some("sess_kid")),
+];
+
+/// [`FAMILY`] 都在、都能接着聊，父会话是原来的那一个，在 `work` 里干活。
+fn all_here(fresh: &Fresh, core: &mut dyn Core, work: &Path) {
+    for (old, parent) in FAMILY {
+        assert!(!archived(fresh, old), "{old}");
+        let entry = listed(core, old);
+        assert_eq!(entry["parent"], json!(parent.map(id)), "{old}");
+        assert_eq!(entry["cwd"], json!(work.to_str().unwrap()), "{old}");
+    }
+}
+
+/// 子代理会话被旧版本的核心误移进了回收处、主会话还在：重跑从回收处恢复，孙会话跟着它的父会话一起回来，照样转成能接着聊的、换到旧版的目录，
+/// 原来的日志一个字节不改；再跑一遍什么都不变，也不再问回收处。
+#[test]
+fn child_sessions_in_the_trash_come_back() {
+    let work = tempfile::tempdir().unwrap();
+    let script = Script::new([Play::Says("接上了"), Play::Says("也接上了")]);
+    let fresh = fresh_with(&std::env::temp_dir(), script);
+    let old = old_root(work.path());
+    let mut core = connect(&fresh.root);
+    migrated_by_0_1_4(&mut core);
+    let grand = ("sess_grand", "sess_kid", 2);
+    another_kid(&fresh, &mut core, (old.path(), work.path()), grand);
+    let before = everything(&fresh);
+    assert_eq!(before.len(), 5);
+    for kid in ["sess_kid", "sess_kid2"] {
+        delete(&mut core, kid);
+    }
+    assert_eq!(in_trash(&fresh).len(), 3, "孙会话跟着一起");
+
+    let mut core = Asked(core, Vec::new());
+    let item = migrate_at(&fresh, old.path(), &mut core, AGAIN);
+    assert_eq!(item["migrated"], 2, "{item}");
+    assert_eq!(item["status"], "migrated", "{item}");
+    assert!(item.get("skipped").is_none(), "{item}");
+    let said = note(&item);
+    assert!(
+        said.contains("有 3 个子代理会话以前被旧版本的 Miyu 误移进回收处，这一次恢复了"),
+        "{said}"
+    );
+    assert!(!said.contains("和主会话一起导"), "{said}");
+    assert!(!said.contains("重新导入了"), "{said}");
+    assert_eq!(core.about("trash.restore"), ["sess_kid", "sess_kid2"]);
+    assert_eq!(core.about("trash.clear"), [""; 0]);
+    let after = everything(&fresh);
+    assert_eq!(after.len(), before.len());
+    for ((id, now), (was_id, was)) in after.iter().zip(&before) {
+        assert_eq!(id, was_id);
+        assert!(now.starts_with(was), "{id}：原来的日志一个字节不改");
+    }
+    all_here(&fresh, &mut core, work.path());
+
+    core.1.clear();
+    let item = migrate_at(&fresh, old.path(), &mut core, THIRD);
+    assert_eq!(everything(&fresh), after, "第三遍一个字节不变");
+    let said = note(&item);
+    assert!(
+        said.contains("子代理会话 3 个以前就作为子会话迁移过，这一次没有重复导入"),
+        "{said}"
+    );
+    assert!(!said.contains("回收处"), "{said}");
+    assert_eq!(core.about("trash.restore"), [""; 0]);
+
+    say(&fresh, &mut core, &id("sess_main"), "新的一句");
+    say(&fresh, &mut core, &id("sess_kid"), "问问子代理");
+    std::thread::sleep(Duration::from_millis(500));
+    all_here(&fresh, &mut core, work.path());
+}
+
+/// 满了 7 天、回收处里也没有了的，从旧库重新导入，照现在的写法，父会话是仍在的那一个；还在回收处里的照旧恢复。主会话的日志一个字节不变。
+/// 主会话的日志里没有派它的任务，重新导入的不写任务编号：写了的话，主会话以后自己派的任务会领到同一个编号。
+#[test]
+fn child_sessions_gone_from_the_trash_are_imported_again() {
+    let work = tempfile::tempdir().unwrap();
+    let script = Script::new([Play::Says("接上了"), Play::Says("也接上了")]);
+    let fresh = fresh_with(&std::env::temp_dir(), script);
+    let old = old_root(work.path());
+    let mut core = connect(&fresh.root);
+    migrated_by_0_1_4(&mut core);
+    let grand = ("sess_grand", "sess_kid", 2);
+    another_kid(&fresh, &mut core, (old.path(), work.path()), grand);
+    Connection::open(old.path().join("home/owner/conversation.db"))
+        .unwrap()
+        .execute(
+            "INSERT INTO user_attachments VALUES ('att_k', 'sess_kid', 'turn_k', '脚本.txt', 'text/plain', 'text', ?1, ?2)",
+            params!["子代理的附件".as_bytes(), AT],
+        )
+        .unwrap();
+    migrate_at(&fresh, old.path(), &mut core, AGAIN);
+    let (main, kid2) = (bytes(&fresh, "sess_main"), bytes(&fresh, "sess_kid2"));
+    for kid in ["sess_kid", "sess_kid2"] {
+        delete(&mut core, kid);
+    }
+    purge(&mut core, "sess_kid");
+    let trash = in_trash(&fresh);
+
+    let mut core = Asked(core, Vec::new());
+    let item = migrate_at(&fresh, old.path(), &mut core, THIRD);
+    assert_eq!(item["status"], "migrated", "{item}");
+    let said = note(&item);
+    assert!(
+        said.contains("有 2 个子代理会话已经不在新版里，这一次从旧版的数据重新导入了"),
+        "{said}"
+    );
+    assert!(
+        said.contains("有 1 个子代理会话以前被旧版本的 Miyu 误移进回收处，这一次恢复了"),
+        "{said}"
+    );
+    assert!(!said.contains("和主会话一起导"), "{said}");
+    assert!(!said.contains("这一次转换成了"), "主会话早就转了：{said}");
+    assert_eq!(
+        core.about("session.import"),
+        ["sess_main", "sess_kid", "sess_grand", "sess_qq"],
+        "先父后子，一个一个导"
+    );
+    assert_eq!(core.about("trash.restore"), ["sess_kid2"]);
+    assert_eq!(in_trash(&fresh).len(), trash.len() - 1, "别的都没动");
+    assert_eq!(bytes(&fresh, "sess_main"), main, "主会话一个字节不变");
+    assert_eq!(bytes(&fresh, "sess_kid2"), kid2, "恢复的也是");
+    all_here(&fresh, &mut core, work.path());
+    for (kid, parent) in [("sess_kid", "sess_main"), ("sess_grand", "sess_kid")] {
+        let first = &logged(&fresh.root, &id(kid))[0];
+        assert_eq!(first["body"]["parent"], json!(id(parent)), "{first}");
+        assert!(first.get("cause").is_none(), "{first}");
+        assert_eq!(moves(&fresh, kid), 0, "第一条就写着目录");
+    }
+    assert_eq!(shown(&mut core, &id("sess_kid")), ["turn_k 说"]);
+    assert_eq!(shown(&mut core, &id("sess_grand")), ["sess_grand 说"]);
+    let attached = dir(&fresh, &id("sess_kid")).join("attachments/脚本.txt");
+    assert_eq!(std::fs::read_to_string(attached).unwrap(), "子代理的附件");
+
+    let after = everything(&fresh);
+    migrate_at(&fresh, old.path(), &mut core, "2026-12-22T10:00:00Z");
+    assert_eq!(everything(&fresh), after, "再跑一个字节不变");
+    say(&fresh, &mut core, &id("sess_main"), "新的一句");
+    say(&fresh, &mut core, &id("sess_kid"), "问问子代理");
+    std::thread::sleep(Duration::from_millis(500));
+    all_here(&fresh, &mut core, work.path());
+    delete(&mut core, "sess_main");
+    for (old, _) in FAMILY {
+        let gone = !dir(&fresh, &id(old)).exists() && in_trash(&fresh).contains(&id(old));
+        assert!(gone, "核心认得父子：删主会话时 {old} 一起删");
+    }
+}
+
+/// 主会话的日志里记下了派它的任务的（0.1.5 起迁的），重新导入的写上那个编号。
+#[test]
+fn a_child_imported_again_keeps_the_job_its_parent_recorded() {
+    let work = tempfile::tempdir().unwrap();
+    let fresh = fresh();
+    let old = old_root(work.path());
+    let mut core = connect(&fresh.root);
+    migrate(&fresh, old.path(), &mut core);
+    delete(&mut core, "sess_kid2");
+    purge(&mut core, "sess_kid2");
+    // 旧版里后来又说了话：主会话和这一次拼的对不上，整个包不导。
+    Connection::open(old.path().join("home/owner/conversation.db"))
+        .unwrap()
+        .execute(
+            "UPDATE turns SET assistant_content = '改过的' WHERE turn_id = 'turn_5'",
+            [],
+        )
+        .unwrap();
+    let main = bytes(&fresh, "sess_main");
+    let item = migrate_at(&fresh, old.path(), &mut core, AGAIN);
+    assert!(
+        note(&item).contains("有 1 个子代理会话已经不在新版里，这一次从旧版的数据重新导入了"),
+        "{item}"
+    );
+    assert_eq!(bytes(&fresh, "sess_main"), main, "主会话一个字节不变");
+    let first = &logged(&fresh.root, &id("sess_kid2"))[0];
+    assert_eq!(first["cause"], format!("{}/j2", id("sess_main")), "{first}");
+    assert!(!archived(&fresh, "sess_kid2"));
+}
+
+/// 主会话和这一次拼的一个字不差的，`session.import` 自己就把缺的子会话导回来：不另问回收处，报告里照样单独数。
+#[test]
+fn an_unchanged_bundle_brings_the_missing_child_by_itself() {
+    let work = tempfile::tempdir().unwrap();
+    let fresh = fresh();
+    let old = old_root(work.path());
+    let mut core = connect(&fresh.root);
+    migrate(&fresh, old.path(), &mut core);
+    let before = everything(&fresh);
+    delete(&mut core, "sess_kid");
+    let mut core = Asked(core, Vec::new());
+    let item = migrate_at(&fresh, old.path(), &mut core, AGAIN);
+    let said = note(&item);
+    assert!(
+        said.contains("子代理会话 1 个以前就作为子会话迁移过")
+            && said.contains("有 1 个子代理会话已经不在新版里，这一次从旧版的数据重新导入了"),
+        "{said}"
+    );
+    assert!(!said.contains("和主会话一起导"), "{said}");
+    assert!(!said.contains("这一次转换成了"), "{said}");
+    assert_eq!(core.about("session.import"), ["sess_main", "sess_qq"]);
+    assert_eq!(core.about("trash.restore"), [""; 0]);
+    assert_eq!(everything(&fresh), before);
+    assert_eq!(in_trash(&fresh), [""; 0]);
+    assert!(!archived(&fresh, "sess_kid"));
+}
+
+/// 你在新版里删掉了主会话（连它的子代理会话）：一个都不恢复，数在「你删除过」里。以前的写法、和这一次拼的一个字不差的都一样；单独先删过一个
+/// 子会话的也一样。
+#[test]
+fn nothing_comes_back_when_you_deleted_the_main_session() {
+    for (by_0_1_4, kid_first) in [(true, false), (true, true), (false, false), (false, true)] {
+        let case = format!("0.1.4：{by_0_1_4}，先删子会话：{kid_first}");
+        let work = tempfile::tempdir().unwrap();
+        let fresh = fresh();
+        let old = old_root(work.path());
+        let mut core = connect(&fresh.root);
+        match by_0_1_4 {
+            true => migrated_by_0_1_4(&mut core),
+            false => drop(migrate(&fresh, old.path(), &mut core)),
+        }
+        if kid_first {
+            delete(&mut core, "sess_kid");
+        }
+        delete(&mut core, "sess_main");
+        let trash = in_trash(&fresh);
+        for old in LOCAL {
+            assert!(trash.contains(&id(old)), "{case} {old}");
+        }
+        let mut core = Asked(core, Vec::new());
+        let item = migrate_at(&fresh, old.path(), &mut core, AGAIN);
+        assert_eq!(
+            item["skipped"],
+            json!([{"key": "sess_main", "why": "deleted"}]),
+            "{case}：{item}"
+        );
+        let said = note(&item);
+        assert!(
+            said.contains("有 1 个会话以前迁移过，后来你在新版里删除了"),
+            "{case}：{said}"
+        );
+        assert!(!said.contains("子代理会话"), "{case}：{said}");
+        assert_eq!(in_trash(&fresh), trash, "{case}：回收处没有动");
+        for old in LOCAL {
+            assert!(!dir(&fresh, &id(old)).exists(), "{case} {old}");
+        }
+        for method in ["trash.restore", "trash.clear"] {
+            assert_eq!(core.about(method), [""; 0], "{case}");
+        }
+    }
+}
+
+/// 主会话不是迁移程序导进去的：它名下的子代理会话不在了，也不碰。
+#[test]
+fn children_of_a_session_that_is_not_ours_are_left_alone() {
+    let work = tempfile::tempdir().unwrap();
+    let fresh = fresh();
+    let old = old_root(work.path());
+    let mut core = connect(&fresh.root);
+    migrated_by_0_1_4(&mut core);
+    delete(&mut core, "sess_kid");
+    delete(&mut core, "sess_kid2");
+    purge(&mut core, "sess_kid2");
+    let marker = dir(&fresh, &id("sess_main")).join(bundle::MARKER);
+    let mut told: Value = serde_json::from_slice(&std::fs::read(&marker).unwrap()).unwrap();
+    told["miyu"] = json!("2026.12.4");
+    std::fs::write(&marker, told.to_string()).unwrap();
+
+    let (trash, mut core) = (in_trash(&fresh), Asked(core, Vec::new()));
+    let item = migrate_at(&fresh, old.path(), &mut core, AGAIN);
+    assert_eq!(
+        item["skipped"],
+        json!([{"key": "sess_main", "why": "import-session_exists"}])
+    );
+    assert_eq!(core.about("trash.restore"), [""; 0]);
+    assert_eq!(core.about("session.import"), ["sess_main", "sess_qq"]);
+    assert_eq!(in_trash(&fresh), trash);
+}
+
+/// 核心没有 `trash.restore`、恢复不了：不算没迁成，数出来，子会话还在回收处里；以后再跑就恢复，那时主会话的日志一个字节不变，也不说它
+/// 是这一次转的。恢复到一半断线的，再跑一次接着恢复。
+#[test]
+fn a_refused_restore_is_reported_not_fatal() {
+    for code in ["unknown_method", "internal_error", "disconnected"] {
+        let work = tempfile::tempdir().unwrap();
+        let fresh = fresh();
+        let old = old_root(work.path());
+        let mut core = connect(&fresh.root);
+        migrated_by_0_1_4(&mut core);
+        let grand = ("sess_grand", "sess_kid", 2);
+        another_kid(&fresh, &mut core, (old.path(), work.path()), grand);
+        delete(&mut core, "sess_kid");
+        let trash = in_trash(&fresh);
+        let mut core = Refusing(core, "trash.restore", code);
+        let first = try_migrate_at(&fresh, old.path(), &mut core, AGAIN);
+        assert_eq!(in_trash(&fresh), trash, "{code}");
+        let main = bytes(&fresh, "sess_main");
+        if code == "disconnected" {
+            assert!(first.is_err(), "断了线的停下");
+        } else {
+            let item = first.unwrap();
+            assert_eq!(item["migrated"], 2, "{code}：{item}");
+            assert_eq!(item["status"], "migrated", "{code}：{item}");
+            let said = note(&item);
+            assert!(
+                said.contains(&format!(
+                    "有 2 个子代理会话不在新版里，这一次没有恢复成功（{code}）"
+                )),
+                "{said}"
+            );
+            assert!(said.contains("本机会话 1 个可以接着聊"), "{said}");
+            assert!(!said.contains("这一次恢复了"), "{said}");
+        }
+
+        let item = migrate_at(&fresh, old.path(), &mut core.0, THIRD);
+        let said = note(&item);
+        assert!(
+            said.contains("有 2 个子代理会话以前被旧版本的 Miyu 误移进回收处，这一次恢复了"),
+            "{code}：{said}"
+        );
+        assert!(!said.contains("没有恢复成功"), "{code}：{said}");
+        if code != "disconnected" {
+            assert_eq!(bytes(&fresh, "sess_main"), main, "{code}");
+            assert!(!said.contains("这一次转换成了"), "{code}：{said}");
+        }
+        all_here(&fresh, &mut core.0, work.path());
+    }
+}
+
+/// 父会话没有补回来的（回收处里它的日志坏了），它派的也留在回收处里：先父后子，不单独恢复一个没有父会话的。
+#[test]
+fn a_child_whose_parent_stays_behind_is_not_restored_alone() {
+    let work = tempfile::tempdir().unwrap();
+    let fresh = fresh();
+    let old = old_root(work.path());
+    let mut core = connect(&fresh.root);
+    migrated_by_0_1_4(&mut core);
+    let grand = ("sess_grand", "sess_kid", 2);
+    another_kid(&fresh, &mut core, (old.path(), work.path()), grand);
+    delete(&mut core, "sess_kid");
+    let broken = fresh.root.trashed_sessions().join(id("sess_kid"));
+    std::fs::write(broken.join("000000000001.jsonl"), "{坏了\n").unwrap();
+    let (trash, mut core) = (in_trash(&fresh), Asked(core, Vec::new()));
+    let item = migrate_at(&fresh, old.path(), &mut core, AGAIN);
+    assert_eq!(item["status"], "migrated", "{item}");
+    assert!(
+        note(&item).contains("有 2 个子代理会话不在新版里，这一次没有恢复成功"),
+        "{item}"
+    );
+    assert_eq!(core.about("trash.restore"), ["sess_kid"]);
+    assert_eq!(in_trash(&fresh), trash);
+    assert!(!dir(&fresh, &id("sess_grand")).exists());
+}
+
+/// QQ 的会话派的子代理会话也恢复；和它的父会话一样，仍然是只读存档。
+#[test]
+fn a_child_of_a_venue_session_comes_back_as_an_archive() {
+    let work = tempfile::tempdir().unwrap();
+    let fresh = fresh();
+    let old = old_root(work.path());
+    let mut core = connect(&fresh.root);
+    migrated_by_0_1_4(&mut core);
+    let kid = ("sess_qq_kid", "sess_qq", 1);
+    another_kid(&fresh, &mut core, (old.path(), work.path()), kid);
+    let before = everything(&fresh);
+    delete(&mut core, "sess_qq_kid");
+    let mut core = Asked(core, Vec::new());
+    let item = migrate_at(&fresh, old.path(), &mut core, AGAIN);
+    assert!(note(&item).contains("这一次恢复了"), "{item}");
+    assert_eq!(core.about("trash.restore"), ["sess_qq_kid"]);
+    assert!(archived(&fresh, "sess_qq_kid") && archived(&fresh, "sess_qq"));
+    let was = before.iter().find(|one| one.0 == id("sess_qq_kid"));
+    assert_eq!(bytes(&fresh, "sess_qq_kid"), was.unwrap().1);
+}
+
+/// 子代理会话都在的，不多问核心一句：头一次迁、照 0.1.4 迁过的重跑、再重跑，调的方法和加这一步以前一样。
+#[test]
+fn nothing_more_is_asked_when_every_child_is_there() {
+    // 借快照的临时会话。
+    let borrowed = ["session.create -", "session.delete -", "trash.purge -"];
+    let work = tempfile::tempdir().unwrap();
+    let old = old_root(work.path());
+    for by_0_1_4 in [false, true] {
+        let fresh = fresh();
+        let mut core = Asked(connect(&fresh.root), Vec::new());
+        let first: &[&str] = match by_0_1_4 {
+            true => {
+                migrated_by_0_1_4(&mut core);
+                core.1.clear();
+                &[
+                    "session.import sess_main",
+                    "session.unarchive sess_main",
+                    "session.set_workspace sess_main",
+                    "session.set_workspace sess_kid",
+                    "session.set_workspace sess_kid2",
+                    "session.import sess_qq",
+                ]
+            }
+            false => &[
+                "session.import sess_main",
+                "session.unarchive sess_main",
+                "session.import sess_qq",
+            ],
+        };
+        migrate_at(&fresh, old.path(), &mut core, AGAIN);
+        assert_eq!(core.1, [&borrowed[..], first].concat(), "{by_0_1_4}");
+        let before = everything(&fresh);
+        core.1.clear();
+        migrate_at(&fresh, old.path(), &mut core, THIRD);
+        let again = ["session.import sess_main", "session.import sess_qq"];
+        assert_eq!(core.1, [&borrowed[..], &again].concat(), "{by_0_1_4}");
+        assert_eq!(everything(&fresh), before, "{by_0_1_4}：一个字节不变");
     }
 }

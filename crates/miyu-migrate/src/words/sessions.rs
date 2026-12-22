@@ -38,8 +38,16 @@ pub struct Sessions {
     pub venues: fn(u64) -> String,
     /// 在新版里删掉过、没有恢复的几个。
     pub deleted: fn(u64) -> String,
-    /// 子代理会话几个。
+    /// 子代理会话几个：和主会话一起，头一次导。
     pub children: fn(u64) -> String,
+    /// 子代理会话几个：以前就迁移过、还在。
+    pub children_before: fn(u64) -> String,
+    /// 从回收处恢复的子代理会话几个。
+    pub restored: fn(u64) -> String,
+    /// 重新导入的子代理会话几个。
+    pub reimported: fn(u64) -> String,
+    /// 没有补回来的子代理会话几个，核心的代码。
+    pub lost: fn(u64, &str) -> String,
     /// 以前导过的几个。
     pub present: fn(u64) -> String,
     /// 人格没映射上的几个。
@@ -132,6 +140,22 @@ static SESSIONS_ZH: Sessions = Sessions {
         )
     },
     children: |n| format!("子代理会话 {n} 个作子会话，和主会话一起导。"),
+    children_before: |n| format!("子代理会话 {n} 个以前就作为子会话迁移过，这一次没有重复导入。"),
+    restored: |n| {
+        format!(
+            "有 {n} 个子代理会话以前被旧版本的 Miyu 误移进回收处，这一次恢复了；如果其中有你自己删除的，你可以再删除一次。"
+        )
+    },
+    reimported: |n| {
+        format!(
+            "有 {n} 个子代理会话已经不在新版里，这一次从旧版的数据重新导入了：旧版本的 Miyu 会把子代理会话误移进回收处，7 天以后删除。"
+        )
+    },
+    lost: |n, codes| {
+        format!(
+            "有 {n} 个子代理会话不在新版里，这一次没有恢复成功（{codes}）。回收处里的会话只保留 7 天，请尽快把 Miyu 升级到最新版本，然后重新运行一次迁移。"
+        )
+    },
     present: |n| format!("其中 {n} 个会话以前就迁移过，这一次没有重复导入，内容保持原样。"),
     unmapped: |n| format!("{n} 个会话的人格没映射上，导成了不使用人格的会话。"),
     replay_only: |n| format!("{n} 轮只有展示转录：工具照转录拼的，参数和输出被旧版截过。"),
@@ -211,6 +235,26 @@ static SESSIONS_EN: Sessions = Sessions {
     children: |n| {
         format!(
             "{n} subagent session(s) imported as child sessions together with their main session."
+        )
+    },
+    children_before: |n| {
+        format!(
+            "{n} subagent session(s) had been migrated before as child sessions and were not imported again."
+        )
+    },
+    restored: |n| {
+        format!(
+            "{n} subagent session(s) had been moved to the trash by mistake by an older version of Miyu, and this run restored them. If you deleted any of them yourself, you can delete them again."
+        )
+    },
+    reimported: |n| {
+        format!(
+            "{n} subagent session(s) were no longer in the new version, and this run imported them again from the old data: older versions of Miyu move subagent sessions to the trash by mistake and delete them after 7 days."
+        )
+    },
+    lost: |n, codes| {
+        format!(
+            "{n} subagent session(s) are missing from the new version and could not be restored this time ({codes}). Sessions stay in the trash for only 7 days, so upgrade Miyu to the latest version soon and then run the migration again."
         )
     },
     present: |n| {
