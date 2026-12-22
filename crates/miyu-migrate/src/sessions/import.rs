@@ -1,6 +1,7 @@
 //! 一个会话（连同它的子代理会话）：附件、工具的附带放进暂存、拼事件、打成一个包、`session.import {archive: true}`（细则第一节第
 //! 4、14、15 条）。本机会话导进去以后，附件、工具输出的全文和产物落成会话附件目录里的文件，默认工作区建好，再转成能接着聊的
-//! （[`going_on`]，施工 MG-24）。以前导过、那时写法不一样的（核心回 `session_exists`）留着原来的日志，照样转。
+//! （[`going_on`]，施工 MG-24）。以前导过、那时写法不一样的（核心回 `session_exists`）留着原来的日志，照样转；日志里没有工作目录的换到旧版
+//! 最后干活的目录（施工 MG-25）。
 
 use std::collections::HashMap;
 use std::fs;
@@ -94,7 +95,7 @@ pub struct Placed {
     pub before: bool,
     /// 现在能不能接着聊。
     pub talk: Talk,
-    /// 以前导的、这一次转的，没换到该在的目录：一个会话（主会话或者子会话）一条核心的代码。
+    /// 以前导的、日志里没有工作目录的，这一次没换到该在的目录：一个会话（主会话或者子会话）一条核心的代码。
     pub unmoved: Vec<String>,
     /// 拼了什么，子会话的条数加在一起。
     pub built: Built,
@@ -199,15 +200,18 @@ pub fn one(
     let talk = match here {
         true => {
             let ids: Vec<String> = sessions.into_iter().map(|(id, _)| id).collect();
-            let went = going_on::go_on(core, root, &ids)?;
-            // 这一次才导的，日志第一条就写着目录。
-            if before && let Some(own) = &own {
-                for id in &went.converted {
+            let talk = going_on::go_on(core, root, &ids)?;
+            // 这一次才导的不用看：日志第一条就写着目录。
+            if before
+                && talk != Talk::NotOurs
+                && let Some(own) = &own
+            {
+                for id in ids.iter().filter(|id| going_on::unplaced(root, id)) {
                     let cwd = places.get(id).and_then(Option::as_deref);
                     unmoved.extend(going_on::settle(core, id, cwd, own)?.err());
                 }
             }
-            went.talk
+            talk
         }
         false => Talk::ReadOnly,
     };

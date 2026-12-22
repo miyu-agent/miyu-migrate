@@ -7,7 +7,7 @@ use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 
 use miyu_migrate::core::Core;
-use miyu_migrate::run::{self, Plan};
+use miyu_migrate::run::{self, Plan, RunError};
 use miyu_migrate::sessions::ids;
 use miyu_session::testkit::Script;
 
@@ -239,6 +239,16 @@ pub fn migrate(fresh: &Fresh, old: &Path, core: &mut dyn Core) -> Value {
 
 /// 同 [`migrate`]，这一次在时刻 `at` 跑：同一个数据根里跑几遍，时刻要不一样。
 pub fn migrate_at(fresh: &Fresh, old: &Path, core: &mut dyn Core, at: &str) -> Value {
+    try_migrate_at(fresh, old, core, at).unwrap()
+}
+
+/// 同 [`migrate_at`]，迁不完的交回为什么。
+pub fn try_migrate_at(
+    fresh: &Fresh,
+    old: &Path,
+    core: &mut dyn Core,
+    at: &str,
+) -> Result<Value, RunError> {
     let plan = Plan {
         old: old.to_path_buf(),
         state: fresh.root.path().join("var/lib/migrate"),
@@ -249,15 +259,13 @@ pub fn migrate_at(fresh: &Fresh, old: &Path, core: &mut dyn Core, at: &str) -> V
         space: run::free_space,
         language: miyu_migrate::words::Language::Zh,
     };
-    let done = run::run(&plan, core).unwrap();
+    let done = run::run(&plan, core)?;
     let agent: Value = serde_json::from_str(&std::fs::read_to_string(done.agent).unwrap()).unwrap();
-    agent["items"]
-        .as_array()
-        .unwrap()
-        .iter()
+    let mut items = agent["items"].as_array().unwrap().iter();
+    Ok(items
         .find(|item| item["what"] == "sessions")
         .unwrap()
-        .clone()
+        .clone())
 }
 
 /// 等到 `ready` 交回东西；等太久的停下。

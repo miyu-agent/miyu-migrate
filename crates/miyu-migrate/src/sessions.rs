@@ -64,7 +64,7 @@ pub struct Counted {
     pub ready: u64,
     /// 其中以前导成了只读存档、这一次转成能接着聊的。
     pub converted: u64,
-    /// 这一次转的里面，没换到该在的目录的会话（连子会话）；核心的代码在 `unmoved_codes`。
+    /// 以前导的、日志里没有工作目录的里面，没换到该在的目录的会话（连子会话）；核心的代码在 `unmoved_codes`。
     pub unmoved: u64,
     /// 没换成目录时核心的代码。
     pub unmoved_codes: BTreeSet<String>,

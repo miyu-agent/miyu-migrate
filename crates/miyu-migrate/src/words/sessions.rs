@@ -28,7 +28,7 @@ pub struct Sessions {
     pub ready: fn(u64) -> String,
     /// 以前迁成只能看的几个，这一次转成了能接着聊的。
     pub converted: fn(u64) -> String,
-    /// 这一次转的里面，几个没换到以前的工作目录，核心的代码。
+    /// 以前迁的、日志里没有工作目录的里面，几个没换到以前的工作目录，核心的代码。
     pub unmoved: fn(u64, &str) -> String,
     /// 核心太旧，几个还只能看。
     pub too_old: fn(u64) -> String,
@@ -122,7 +122,7 @@ static SESSIONS_ZH: Sessions = Sessions {
     },
     stuck: |n, codes| {
         format!(
-            "本机会话 {n} 个没有转换成功（{codes}），目前只能查看和搜索，还不能接着聊。重新运行一次迁移会再次转换，内容不会重复导入。"
+            "本机会话 {n} 个没有转换成功（{codes}），目前是只读存档。重新运行一次迁移会再次转换，内容不会重复导入。"
         )
     },
     deleted: |n| format!("有 {n} 个会话以前迁移过，后来你在新版里删除了，这一次没有恢复。"),
@@ -195,7 +195,7 @@ static SESSIONS_EN: Sessions = Sessions {
     },
     stuck: |n, codes| {
         format!(
-            "{n} local session(s) could not be converted ({codes}) and can only be viewed and searched for now. Running the migration again tries once more, and nothing is imported twice."
+            "{n} local session(s) could not be converted ({codes}) and are read-only archives for now. Running the migration again tries once more, and nothing is imported twice."
         )
     },
     deleted: |n| {
